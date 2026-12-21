@@ -1,6 +1,6 @@
 import calendar
 import secrets
-from datetime import time
+from datetime import time, timedelta
 
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
@@ -44,7 +44,7 @@ SAMPLE_LISTS = {
             {"due": 4, "time": time(15, 0), "priority": "medium"},
         ),
         ("Responder os e-mails da semana", {"due": 12, "priority": "low"}),
-        ("Organizar a pasta de contratos", {"done": True}),
+        ("Organizar a pasta de contratos", {"done": True, "done_days_ago": 30}),
     ],
     ("Mercado", "orange"): [
         ("Comprar água com gás", {"tags": ["bebidas"]}),
@@ -57,9 +57,10 @@ SAMPLE_LISTS = {
 TEAM_TASKS = [
     ("Pedir o orçamento do piso", {"due": -1, "priority": "high"}, ["demo"]),
     ("Comprar a tinta da sala", {"due": 0}, ["bia"]),
-    ("Contratar o eletricista", {"due": 3}, ["demo", "bia"]),
+    ("Contratar o eletricista", {"due": 3, "doing": True}, ["demo", "bia"]),
     ("Medir as janelas", {"due": 8}, []),
     ("Escolher os azulejos", {"done": True}, ["bia"]),
+    ("Tirar o entulho", {"done": True, "done_days_ago": 20}, ["demo"]),
 ]
 
 TEAM_COMMENTS = [
@@ -119,6 +120,7 @@ class Command(BaseCommand):
                 )
                 for step in data.get("steps", []):
                     task.steps.create(title=step)
+                self.backdate_completion(task, data)
         self.create_team(people, day)
         self.stdout.write("Contas criadas:")
         for name, role in [("demo", "Dono"), ("bia", "Membro"), ("davi", "Leitor")]:
@@ -136,16 +138,21 @@ class Command(BaseCommand):
             invitation = team.invite(owner, role)
             invitation.accept(people[name])
         obra = team.first_list()
+        doing = team.statuses.create(name="Em andamento", completes=False, position=1)
+        doing.place_after(team.first_status(completes=False))
         tasks = {}
         for title, data, assignees in TEAM_TASKS:
             task = Task.objects.create(
                 task_list=obra,
                 title=title,
-                status=team.first_status(completes=data.get("done", False)),
+                status=doing
+                if data.get("doing")
+                else team.first_status(completes=data.get("done", False)),
                 priority=data.get("priority", Task.Priority.NONE),
                 due_date="due" in data and day(data["due"]) or None,
             )
             task.assignees.set(people[name] for name in assignees)
+            self.backdate_completion(task, data)
             tasks[title] = task
         for title, author, text in TEAM_COMMENTS:
             tasks[title].comments.create(author=people[author], text=text)
@@ -154,3 +161,9 @@ class Command(BaseCommand):
         changed.priority = Task.Priority.MEDIUM
         changed.save()
         changed.record_changes(people["bia"], before)
+
+    def backdate_completion(self, task, data):
+        if "done_days_ago" in data:
+            Task.objects.filter(pk=task.pk).update(
+                completed_at=timezone.now() - timedelta(days=data["done_days_ago"])
+            )

@@ -15,7 +15,6 @@ import type { SharedProps } from "../types";
 const fieldIds: Record<string, string> = {
   username: "register-username",
   password1: "register-password1",
-  password2: "register-password2",
 };
 
 export default function Register() {
@@ -23,7 +22,6 @@ export default function Register() {
   const [values, setValues] = useState({
     username: "",
     password1: "",
-    password2: "",
   });
   const [sending, setSending] = useState(false);
   const set =
@@ -67,17 +65,10 @@ export default function Register() {
           id={fieldIds.password1}
           label="Senha"
           autoComplete="new-password"
+          help="Use pelo menos 8 caracteres, não só números."
           value={values.password1}
           onChange={set("password1")}
           error={errors.password1}
-        />
-        <PasswordField
-          id={fieldIds.password2}
-          label="Repita a senha"
-          autoComplete="new-password"
-          value={values.password2}
-          onChange={set("password2")}
-          error={errors.password2}
         />
         <Button
           label="Criar conta"

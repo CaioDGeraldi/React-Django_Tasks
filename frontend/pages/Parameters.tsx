@@ -1,33 +1,42 @@
 import { Card, Page } from "@caiodgeraldi/goose";
 import { Link, usePage } from "@inertiajs/react";
 import { withAppLayout } from "../AppLayout";
-import type { SharedProps } from "../types";
+import type { SharedProps, SpaceInfo } from "../types";
 
-type Props = SharedProps & { space: { id: number; name: string } };
+type Props = SharedProps & { space: SpaceInfo };
 
 export default function Parameters() {
   const { space } = usePage<Props>().props;
   const base = `/espacos/${space.id}/parametros`;
+  const settings = [
+    {
+      href: `${base}/situacoes`,
+      name: "Situações",
+      support: "A ordem das situações e quais concluem a tarefa.",
+    },
+    {
+      href: `${base}/listas`,
+      name: "Listas",
+      support: "Onde cada tarefa fica, com nome e cor.",
+    },
+    {
+      href: `${base}/campos`,
+      name: "Campos da tarefa",
+      support: "Local, duração e etiquetas na tarefa e na busca.",
+    },
+  ];
   return (
     <Page title="Parâmetros">
       <Card title="Tarefas" headingLevel={2}>
         <ul className="row-list">
-          <li>
-            <span className="row-name">
-              <Link href={`${base}/situacoes`}>Situações</Link>
-              <span className="row-support">
-                A fazer, Feito e outras; e quais concluem a tarefa.
+          {settings.map(({ href, name, support }) => (
+            <li key={href}>
+              <span className="row-name">
+                <Link href={href}>{name}</Link>
+                <span className="row-support">{support}</span>
               </span>
-            </span>
-          </li>
-          <li>
-            <span className="row-name">
-              <Link href={`${base}/campos`}>Campos da tarefa</Link>
-              <span className="row-support">
-                Local, duração e etiquetas no detalhe e na busca.
-              </span>
-            </span>
-          </li>
+            </li>
+          ))}
         </ul>
       </Card>
     </Page>

@@ -1,52 +1,129 @@
-import { Card, EmptyState, Page, QuickEntry } from "@caiodgeraldi/goose";
-import { Link, usePage } from "@inertiajs/react";
+import { Card, Page, RadioField, Table, TextField } from "@caiodgeraldi/goose";
+import { usePage } from "@inertiajs/react";
+import { useState } from "react";
 import { withAppLayout } from "../AppLayout";
-import { post } from "../post";
-import type { SharedProps } from "../types";
+import { FormModal, useErrors, useFormValues } from "../FormModal";
+import { ListName, visit } from "../labels";
+import type { ListColor, SharedProps, SpaceInfo } from "../types";
+
+export type ColorOption = { value: ListColor; label: string };
 
 type Props = SharedProps & {
-  space: { id: number; name: string };
-  lists: { id: number; name: string; taskCount: number }[];
+  space: SpaceInfo;
+  colors: ColorOption[];
+  lists: {
+    id: number;
+    name: string;
+    color: ListColor;
+    colorName: string;
+    taskCount: number;
+  }[];
 };
 
-const countText = (count: number) =>
-  count === 1 ? "1 tarefa" : `${count} tarefas`;
-
 export default function Lists() {
-  const { space, lists, errors } = usePage<Props>().props;
+  const { space, lists, colors } = usePage<Props>().props;
+  const [creating, setCreating] = useState(false);
+  const parameters = `/espacos/${space.id}/parametros`;
+
   return (
-    <Page title="Listas">
-      <div className="stack">
-        <QuickEntry
-          id="new-list"
-          label="Nova lista"
-          help="Pressione Enter para criar."
-          maxLength={60}
-          error={errors.name}
-          onSubmit={(name) =>
-            post(`/espacos/${space.id}/listas/criar`, { name, color: "amber" })
-          }
+    <Page
+      title="Listas"
+      backLink={{ label: "Parâmetros", ...visit(parameters) }}
+      primaryAction={{
+        label: "Criar lista",
+        icon: "add",
+        onClick: () => setCreating(true),
+      }}
+    >
+      <Card>
+        <Table
+          label="Listas"
+          itemName={{ one: "lista", other: "listas" }}
+          rows={lists}
+          rowId={({ id }) => String(id)}
+          nameColumn={{
+            id: "name",
+            label: "Nome",
+            value: ({ name }) => name,
+            link: ({ id }) => visit(`/listas/${id}`),
+          }}
+          columns={[
+            {
+              id: "color",
+              label: "Cor",
+              value: ({ colorName, color }) => (
+                <ListName name={colorName} color={color} />
+              ),
+            },
+            {
+              id: "tasks",
+              label: "Tarefas",
+              value: ({ taskCount }) => taskCount,
+              numeric: true,
+            },
+          ]}
+          emptyState={{ title: "Nenhuma lista" }}
         />
-        <Card>
-          {lists.length === 0 ? (
-            <EmptyState title="Nenhuma lista ainda" headingLevel={2} />
-          ) : (
-            <ul className="row-list">
-              {lists.map((list) => (
-                <li key={list.id}>
-                  <span className="row-name">
-                    <Link href={`/listas/${list.id}`}>{list.name}</Link>
-                    <span className="row-support">
-                      {countText(list.taskCount)}
-                    </span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
+      </Card>
+      {creating && (
+        <ListModal
+          title="Criar lista"
+          submitLabel="Criar lista"
+          url={`${parameters}/listas/criar`}
+          initial={{ name: "", color: "amber" }}
+          colors={colors}
+          onClose={() => setCreating(false)}
+        />
+      )}
     </Page>
+  );
+}
+
+export function ListModal({
+  title,
+  submitLabel,
+  url,
+  initial,
+  colors,
+  onClose,
+}: {
+  title: string;
+  submitLabel: string;
+  url: string;
+  initial: { name: string; color: string };
+  colors: ColorOption[];
+  onClose: () => void;
+}) {
+  const errors = useErrors();
+  const { values, changed, text } = useFormValues(initial);
+  return (
+    <FormModal
+      id="list-form"
+      title={title}
+      submitLabel={submitLabel}
+      url={url}
+      data={values}
+      changed={changed}
+      onClose={onClose}
+    >
+      <TextField
+        id="list-name"
+        label="Nome"
+        maxLength={60}
+        value={values.name}
+        onChange={text("name")}
+        error={errors.name}
+      />
+      <RadioField
+        id="list-color"
+        label="Cor"
+        name="color"
+        options={colors}
+        value={values.color}
+        onChange={text("color")}
+        error={errors.color}
+      />
+    </FormModal>
   );
 }
 

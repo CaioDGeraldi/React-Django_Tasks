@@ -11,20 +11,12 @@ import { useEffect, useState, type ReactNode } from "react";
 import { post } from "./post";
 import type { SharedProps } from "./types";
 
-const home: NavigationItem = { label: "Hoje", href: "/hoje", icon: "home" };
-
-const views: NavigationSection = {
+const home: NavigationItem = { label: "Início", href: "/inicio", icon: "home" };
+const tasks: NavigationItem = {
   label: "Tarefas",
-  icon: "pending",
-  items: [
-    { label: "Importante", href: "/importante", icon: "info" },
-    { label: "Planejado", href: "/planejado", icon: "busy" },
-    { label: "Todas", href: "/todas", icon: "selected" },
-    { label: "Calendário", href: "/calendario", icon: "calendar" },
-  ],
+  href: "/tarefas",
+  icon: "list",
 };
-
-const shortcuts: NavigationItem[] = [home, views.items[2], views.items[3]];
 
 export const brand = {
   name: "Tarefas",
@@ -64,6 +56,11 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const page = usePage<SharedProps>();
   const { spaces, preferences, user } = page.props;
   const [toast, setToast] = useState<ToastMessage>();
+  const [shortcutHrefs, setShortcutHrefs] = useState(
+    preferences.shortcuts.length
+      ? preferences.shortcuts
+      : [home.href, tasks.href],
+  );
   const flashMessages = (page.flash as { messages?: { message: string }[] })
     .messages;
 
@@ -74,47 +71,46 @@ export function AppLayout({ children }: { children: ReactNode }) {
       setToast({ message: flashMessages[flashMessages.length - 1].message });
   }, [flashMessages]);
 
+  const space = spaces.find(({ active }) => active) ?? spaces[0];
+  const parameters: NavigationItem = {
+    label: "Parâmetros",
+    href: `/espacos/${space.id}/parametros`,
+    icon: "preferences",
+  };
   const sections: NavigationSection[] = [
-    views,
-    ...spaces.map((space) => ({
-      label: space.name,
-      icon: "activeContext" as const,
-      items: [
-        ...space.lists.map((list) => ({
-          label: list.name,
-          href: `/listas/${list.id}`,
-          icon: "list" as const,
-        })),
-        {
-          label: "Listas",
-          href: `/espacos/${space.id}/listas`,
-          icon: "document" as const,
-        },
-        ...(space.isOwner
-          ? [
-              {
-                label: "Parâmetros",
-                href: `/espacos/${space.id}/parametros`,
-                icon: "preferences" as const,
-              },
-            ]
-          : []),
-      ],
-    })),
+    { label: "Ferramentas", icon: "document", items: [tasks] },
+    ...(space.isOwner
+      ? [{ label: "Gestão", icon: "archive" as const, items: [parameters] }]
+      : []),
   ];
-
-  const currentList = spaces
-    .flatMap((space) => space.lists)
-    .find((list) => page.url.startsWith(`/listas/${list.id}`));
+  const shortcutOptions = [home, tasks, ...(space.isOwner ? [parameters] : [])];
 
   return (
-    <div className={`context-${currentList?.color ?? "amber"}`}>
+    <>
       <Shell
         brand={brand}
+        context={{
+          label: "Espaço ativo",
+          value: String(space.id),
+          options: spaces.map(({ id, name }) => ({
+            value: String(id),
+            label: name,
+          })),
+          onChange: () => {},
+        }}
         home={home}
         sections={sections}
-        shortcuts={shortcuts}
-        currentHref={page.url}
+        shortcuts={shortcutOptions.filter(({ href }) =>
+          shortcutHrefs.includes(href),
+        )}
+        shortcutOptions={shortcutOptions}
+        onShortcutsChange={(hrefs) => {
+          setShortcutHrefs(hrefs);
+          void post("/preferencias", { shortcuts: hrefs }).catch(() => {});
+        }}
+        currentHref={
+          /^\/(listas|situacoes)\//.test(page.url) ? parameters.href : page.url
+        }
         linkComponent={Link as LinkComponent}
         defaultCollapsed={preferences.menuCollapsed}
         defaultOpenSections={sections.map(({ label }) => label)}
@@ -123,7 +119,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
             () => {},
           )
         }
-        help={<p>Digite a tarefa na lista e pressione Enter.</p>}
         account={{
           name: user?.name ?? "",
           actions: [
@@ -135,7 +130,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         {children}
       </Shell>
       <Toast toast={toast} onDismiss={() => setToast(undefined)} />
-    </div>
+    </>
   );
 }
 

@@ -1,11 +1,15 @@
 export type ListColor =
   "amber" | "green" | "blue" | "pink" | "lilac" | "orange";
 
+export type Priority = "none" | "low" | "medium" | "high";
+
+export type Option = { value: string; label: string };
+
 export type MenuSpace = {
   id: number;
   name: string;
   isOwner: boolean;
-  lists: { id: number; name: string; color: ListColor }[];
+  active: boolean;
 };
 
 export type Preferences = {
@@ -15,6 +19,7 @@ export type Preferences = {
   guidanceMode: "adaptive" | "guided" | "compact";
   completions: string[];
   menuCollapsed: boolean;
+  shortcuts: string[];
 };
 
 export type SharedProps = {
@@ -25,13 +30,16 @@ export type SharedProps = {
   preferences: Preferences;
 };
 
-export type TaskSummary = {
+export type SpaceInfo = { id: number; name: string };
+
+export type TaskRow = {
   id: number;
   title: string;
   done: boolean;
-  listId: number;
   listName: string;
-  priority: "none" | "low" | "medium" | "high";
+  listColor: ListColor;
+  statusName: string;
+  priority: Priority;
   dueDate: string | null;
   dueTime: string | null;
   overdue: boolean;
@@ -40,15 +48,19 @@ export type TaskSummary = {
 export type TaskDetail = {
   id: number;
   title: string;
+  done: boolean;
+  listId: number;
+  listName: string;
+  listColor: ListColor;
   statusId: number;
-  priority: TaskSummary["priority"];
+  statusName: string;
+  priority: Priority;
   dueDate: string | null;
   dueTime: string | null;
   startDate: string | null;
   notes: string;
-  statuses: { id: number; name: string }[];
   steps: { id: number; title: string; done: boolean }[];
   location?: string;
-  duration?: { hours: number | ""; minutes: number | "" };
-  tags?: string;
+  durationMinutes?: number | null;
+  tags?: string[];
 };

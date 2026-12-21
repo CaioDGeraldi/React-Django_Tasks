@@ -1,6 +1,7 @@
 import { Card, Page, SwitchField } from "@caiodgeraldi/goose";
 import { usePage } from "@inertiajs/react";
 import { withAppLayout } from "../AppLayout";
+import { visit } from "../labels";
 import { post } from "../post";
 import type { SharedProps } from "../types";
 
@@ -22,10 +23,10 @@ export default function Fields() {
   return (
     <Page
       title="Campos da tarefa"
-      description="Desligado, some do detalhe e da busca; o valor fica."
+      description="Desligado, some da tarefa e da busca; o valor fica."
       backLink={{
         label: "Parâmetros",
-        href: `/espacos/${space.id}/parametros`,
+        ...visit(`/espacos/${space.id}/parametros`),
       }}
     >
       <Card>

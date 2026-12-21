@@ -378,3 +378,12 @@ test("Parâmetros fica marcado no menu na página de uma lista e de uma situaç�
     ).toHaveAttribute("aria-current", "page");
   }
 });
+
+test("links soltos, como Ver todas, não têm sublinhado em repouso", async ({
+  page,
+}) => {
+  await signUp(page);
+  await expect(
+    page.getByRole("link", { name: /Ver todas/ }).first(),
+  ).toHaveCSS("text-decoration-line", "none");
+});

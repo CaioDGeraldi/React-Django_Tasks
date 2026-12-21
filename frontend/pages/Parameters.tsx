@@ -31,10 +31,10 @@ export default function Parameters() {
         <ul className="row-list">
           {settings.map(({ href, name, support }) => (
             <li key={href}>
-              <span className="row-name">
+              <div className="row-name">
                 <Link href={href}>{name}</Link>
                 <span className="row-support">{support}</span>
-              </span>
+              </div>
             </li>
           ))}
         </ul>

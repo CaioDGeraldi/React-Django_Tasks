@@ -52,11 +52,11 @@ function TaskGroup({
         ]}
         emptyState={{ title: empty, headingLevel: 3 }}
       />
-      <p>
+      <div>
         <Link href={href} aria-label={moreLabel}>
           Ver todas
         </Link>
-      </p>
+      </div>
     </Card>
   );
 }

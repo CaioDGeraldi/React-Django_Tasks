@@ -1,12 +1,10 @@
 from datetime import date, timedelta
 
 from django.contrib.auth import get_user_model
-from django.contrib.auth.forms import UserCreationForm
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
-from .forms import RegisterForm
 from .models import Membership, Space, Status, Task
 
 INERTIA = {"X-Inertia": "true", "X-Inertia-Version": "1.0"}
@@ -37,12 +35,20 @@ class AppTestCase(TestCase):
             **fields,
         )
 
+    def post_json(self, url, data=None):
+        return self.client.post(
+            url,
+            data or {},
+            content_type="application/json",
+            headers={"Referer": "http://testserver/tarefas"},
+        )
+
     def props(self, url):
         response = self.client.get(url, headers=INERTIA)
         self.assertEqual(response.status_code, 200)
         return response.json()["props"]
 
-    def titles(self, url, key="pending"):
+    def titles(self, url, key="tasks"):
         return [task["title"] for task in self.props(url)[key]]
 
     def session_errors(self):
@@ -57,21 +63,26 @@ class AccessTests(AppTestCase):
         other_space = other.spaces.get()
         other_list = other_space.lists.create(name="Particular")
         other_task = self.add_task("Segredo", task_list=other_list)
+        other_step = other_task.steps.create(title="Passo secreto")
+        other_status = other_space.first_status(completes=False)
 
         reads = [
+            f"/tarefas/{other_task.id}",
             f"/listas/{other_list.id}",
-            f"/espacos/{other_space.id}/listas",
+            f"/situacoes/{other_status.id}",
             f"/espacos/{other_space.id}/parametros",
-            f"/todas?tarefa={other_task.id}",
+            f"/espacos/{other_space.id}/parametros/listas",
         ]
         for url in reads:
             self.assertEqual(self.client.get(url).status_code, 404, url)
         writes = [
             f"/listas/{other_list.id}/salvar",
-            f"/listas/{other_list.id}/tarefas",
-            f"/espacos/{other_space.id}/listas/criar",
+            f"/espacos/{other_space.id}/parametros/listas/criar",
             f"/tarefas/{other_task.id}/salvar",
             f"/tarefas/{other_task.id}/concluir",
+            f"/tarefas/{other_task.id}/etapas",
+            f"/etapas/{other_step.id}/salvar",
+            f"/etapas/{other_step.id}/excluir",
             f"/tarefas/{other_task.id}/excluir",
             f"/listas/{other_list.id}/excluir",
         ]
@@ -83,9 +94,16 @@ class AccessTests(AppTestCase):
                 404,
                 url,
             )
-        self.assertNotIn("Segredo", self.titles("/todas"))
+        self.post_json("/tarefas/concluir", {"ids": [other_task.id]})
+        self.post_json(
+            "/tarefas/mover", {"ids": [other_task.id], "status": self.feito.id}
+        )
+        self.assertNotIn("Segredo", self.titles("/tarefas?situacao=todas"))
         other_task.refresh_from_db()
-        self.assertEqual((other_task.title, other_task.done), ("Segredo", False))
+        self.assertEqual(
+            (other_task.title, other_task.status), ("Segredo", other_status)
+        )
+        self.assertTrue(other_task.steps.filter(title="Passo secreto").exists())
         self.assertTrue(other_space.lists.filter(name="Particular").exists())
         self.assertFalse(other_space.lists.filter(name="Invadido").exists())
 
@@ -98,20 +116,26 @@ class AccessTests(AppTestCase):
         )
         team.statuses.create(name="A fazer", position=1)
         done = team.statuses.create(name="Feito", position=2, completes=True)
+        shared = team.lists.create(name="Compartilhada")
         team.invite(self.user)
 
         for url in [
             f"/espacos/{team.id}/parametros",
             f"/espacos/{team.id}/parametros/situacoes",
+            f"/espacos/{team.id}/parametros/listas",
             f"/espacos/{team.id}/parametros/campos",
+            f"/situacoes/{done.id}",
+            f"/listas/{shared.id}",
         ]:
             self.assertEqual(self.client.get(url).status_code, 403, url)
         posts = [
             (f"/espacos/{team.id}/parametros/situacoes/criar", {"name": "Nova"}),
+            (f"/espacos/{team.id}/parametros/listas/criar", {"name": "Nova"}),
             (f"/espacos/{team.id}/parametros/campos/salvar", {}),
             (f"/situacoes/{done.id}/salvar", {"name": "Mudou"}),
-            (f"/situacoes/{done.id}/mover", {"direction": "up"}),
             (f"/situacoes/{done.id}/excluir", {}),
+            (f"/listas/{shared.id}/salvar", {"name": "Mudou"}),
+            (f"/listas/{shared.id}/excluir", {}),
         ]
         for url, data in posts:
             self.assertEqual(self.client.post(url, data).status_code, 403, url)
@@ -119,19 +143,17 @@ class AccessTests(AppTestCase):
         self.assertEqual(
             list(team.statuses.values_list("name", flat=True)), ["A fazer", "Feito"]
         )
+        self.assertEqual(
+            list(team.lists.values_list("name", flat=True)), ["Compartilhada"]
+        )
         self.assertTrue(team.location_enabled)
 
-    def test_creating_the_account_creates_the_personal_space_with_the_person_as_owner_and_the_statuses_a_fazer_and_feito(
+    def test_creating_the_account_creates_the_personal_space_with_the_person_as_owner_the_statuses_a_fazer_and_feito_and_a_list(
         self,
     ):
         self.client.logout()
         response = self.client.post(
-            "/criar-conta",
-            {
-                "username": "caio",
-                "password1": "uma-senha-boa-42",
-                "password2": "uma-senha-boa-42",
-            },
+            "/criar-conta", {"username": "caio", "password1": "uma-senha-boa-42"}
         )
         self.assertEqual(response.status_code, 302)
         user = get_user_model().objects.get(username="caio")
@@ -143,6 +165,7 @@ class AccessTests(AppTestCase):
             [(s.name, s.completes) for s in space.statuses.all()],
             [("A fazer", False), ("Feito", True)],
         )
+        self.assertEqual(space.lists.count(), 1)
 
     def test_the_personal_space_refuses_invitations(self):
         guest = self.create_person("convidado")
@@ -153,20 +176,20 @@ class AccessTests(AppTestCase):
     def test_without_signing_in_every_page_leads_to_the_login(self):
         task = self.add_task("Algo")
         self.client.logout()
+        base = f"/espacos/{self.space.id}/parametros"
         pages = [
             "/",
-            "/hoje",
-            "/importante",
-            "/planejado",
-            "/todas",
-            "/calendario",
+            "/inicio",
+            "/tarefas",
+            "/tarefas?visao=calendario",
+            f"/tarefas/{task.id}",
             "/aparencia",
+            base,
+            f"{base}/situacoes",
+            f"{base}/listas",
+            f"{base}/campos",
+            f"/situacoes/{self.todo.id}",
             f"/listas/{self.casa.id}",
-            f"/espacos/{self.space.id}/listas",
-            f"/espacos/{self.space.id}/parametros",
-            f"/espacos/{self.space.id}/parametros/situacoes",
-            f"/espacos/{self.space.id}/parametros/campos",
-            f"/todas?tarefa={task.id}",
         ]
         for url in pages:
             response = self.client.get(url)
@@ -196,33 +219,20 @@ class AccessTests(AppTestCase):
 
 class TaskRuleTests(AppTestCase):
     def save_task(self, task, **changes):
-        data = {
-            "title": task.title,
-            "status": task.status_id,
-            "priority": task.priority,
-            **changes,
-        }
-        return self.client.post(
-            f"/tarefas/{task.id}/salvar",
-            data,
-            content_type="application/json",
-            headers={"Referer": "http://testserver/todas"},
-        )
+        return self.post_json(f"/tarefas/{task.id}/salvar", changes)
 
     def test_a_task_without_a_title_is_refused_and_what_was_typed_stays(self):
-        response = self.client.post(
-            f"/listas/{self.casa.id}/tarefas",
-            {"title": "  "},
-            content_type="application/json",
+        response = self.post_json(
+            "/tarefas/criar", {"title": "  ", "due_date": "2026-12-10"}
         )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(self.session_errors(), {"title": "Informe um título."})
-        self.assertFalse(self.casa.tasks.exists())
+        self.assertFalse(Task.objects.exists())
 
         task = self.add_task("Original")
-        self.save_task(task, title="", notes="Anotação digitada")
+        self.save_task(task, title="", priority="high")
         task.refresh_from_db()
-        self.assertEqual((task.title, task.notes), ("Original", ""))
+        self.assertEqual((task.title, task.priority), ("Original", "none"))
         self.assertEqual(self.session_errors(), {"title": "Informe um título."})
 
     def test_completing_goes_to_the_first_completing_status_and_reopening_to_the_first_non_completing(
@@ -240,11 +250,21 @@ class TaskRuleTests(AppTestCase):
         self.client.post(f"/tarefas/{task.id}/concluir")
         task.refresh_from_db()
         self.assertEqual(task.status, archived)
-        self.client.post(f"/tarefas/{task.id}/concluir")
+        self.client.post(f"/tarefas/{task.id}/reabrir")
         task.refresh_from_db()
         self.assertEqual(task.status, doing)
 
-    def test_a_status_in_use_cannot_be_deleted(self):
+    def test_completing_several_by_the_selection_completes_only_the_selected(self):
+        first = self.add_task("Primeira")
+        second = self.add_task("Segunda")
+        kept = self.add_task("Fica")
+        self.post_json("/tarefas/concluir", {"ids": [first.id, second.id]})
+        self.assertEqual(
+            {t.title: t.done for t in Task.objects.select_related("status")},
+            {first.title: True, second.title: True, kept.title: False},
+        )
+
+    def test_a_status_with_tasks_cannot_be_deleted(self):
         review = self.space.statuses.create(name="Revisão", position=3)
         Task.objects.create(task_list=self.casa, title="Em revisão", status=review)
         self.client.post(f"/situacoes/{review.id}/excluir")
@@ -258,17 +278,15 @@ class TaskRuleTests(AppTestCase):
         self.assertTrue(Status.objects.filter(pk=self.feito.pk).exists())
         self.client.post(f"/situacoes/{self.todo.id}/excluir")
         self.assertTrue(Status.objects.filter(pk=self.todo.pk).exists())
-        self.client.post(
+        self.post_json(
             f"/situacoes/{self.feito.id}/salvar",
-            {"name": "Feito", "completes": False},
-            content_type="application/json",
+            {"name": "Feito", "completes": False, "after": str(self.todo.id)},
         )
         self.feito.refresh_from_db()
         self.assertTrue(self.feito.completes)
-        self.client.post(
+        self.post_json(
             f"/situacoes/{self.todo.id}/salvar",
-            {"name": "A fazer", "completes": True},
-            content_type="application/json",
+            {"name": "A fazer", "completes": True, "after": ""},
         )
         self.todo.refresh_from_db()
         self.assertFalse(self.todo.completes)
@@ -279,59 +297,94 @@ class TaskRuleTests(AppTestCase):
         self.client.post(f"/situacoes/{second.id}/excluir")
         self.assertFalse(Status.objects.filter(pk=second.pk).exists())
 
-    def test_today_includes_the_overdue_and_not_the_completed_among_the_pending(self):
+    def test_delete_status_does_not_appear_on_a_status_with_tasks_nor_on_the_only_completing_or_the_only_non_completing(
+        self,
+    ):
+        def can_delete(status):
+            return self.props(f"/situacoes/{status.id}")["status"]["canDelete"]
+
+        waiting = self.space.statuses.create(name="Esperando", position=3)
+        self.assertFalse(can_delete(self.feito))
+        self.assertTrue(can_delete(waiting))
+        self.assertTrue(can_delete(self.todo))
+        Task.objects.create(task_list=self.casa, title="Esperando", status=waiting)
+        self.assertFalse(can_delete(waiting))
+        waiting.tasks.all().delete()
+        waiting.delete()
+        self.assertFalse(can_delete(self.todo))
+
+    def test_comes_after_puts_the_status_right_after_the_chosen_one_and_at_the_start_puts_it_first(
+        self,
+    ):
+        waiting = self.space.statuses.create(name="Esperando", position=3)
+
+        def order():
+            return list(self.space.statuses.values_list("name", flat=True))
+
+        self.post_json(
+            f"/situacoes/{waiting.id}/salvar",
+            {"name": "Esperando", "after": str(self.todo.id)},
+        )
+        self.assertEqual(order(), ["A fazer", "Esperando", "Feito"])
+        self.post_json(
+            f"/situacoes/{waiting.id}/salvar", {"name": "Esperando", "after": ""}
+        )
+        self.assertEqual(order(), ["Esperando", "A fazer", "Feito"])
+        self.assertEqual(
+            self.props(f"/situacoes/{self.todo.id}")["status"]["afterId"],
+            str(waiting.id),
+        )
+
+    def test_overdue_and_due_today_on_the_home_bring_no_completed(self):
         today = timezone.localdate()
         self.add_task("Vence hoje", due_date=today)
         self.add_task("Atrasada", due_date=today - timedelta(days=3))
         self.add_task("Amanhã", due_date=today + timedelta(days=1))
         self.add_task("Feita hoje", due_date=today, done=True)
-        self.add_task("Sem data")
-        props = self.props("/hoje")
-        self.assertEqual(
-            {t["title"]: t["overdue"] for t in props["pending"]},
-            {"Vence hoje": False, "Atrasada": True},
-        )
-        self.assertEqual(props["completed"], [])
+        self.add_task("Feita atrasada", due_date=today - timedelta(days=1), done=True)
+        props = self.props("/inicio")
+        self.assertEqual([t["title"] for t in props["overdue"]], ["Atrasada"])
+        self.assertEqual([t["title"] for t in props["dueToday"]], ["Vence hoje"])
 
-    def test_important_shows_only_the_high_priority_pending_tasks_from_every_list(self):
+    def test_important_shows_only_the_high_priority_pending_tasks(self):
         work = self.space.lists.create(name="Trabalho")
         self.add_task("Alta da casa", priority="high")
         self.add_task("Alta do trabalho", task_list=work, priority="high")
         self.add_task("Média", priority="medium")
         self.add_task("Alta feita", priority="high", done=True)
         self.assertEqual(
-            sorted(self.titles("/importante")), ["Alta da casa", "Alta do trabalho"]
+            sorted(t["title"] for t in self.props("/inicio")["important"]),
+            ["Alta da casa", "Alta do trabalho"],
         )
-        self.assertEqual(self.props("/importante")["completed"], [])
+        self.assertEqual(
+            sorted(self.titles("/tarefas?prioridade=alta")),
+            ["Alta da casa", "Alta do trabalho"],
+        )
 
-    def test_planned_shows_only_the_pending_tasks_with_a_due_date_from_every_list(self):
-        work = self.space.lists.create(name="Trabalho")
+    def test_the_with_date_filter_shows_only_the_pending_tasks_with_a_due_date(self):
         today = timezone.localdate()
         self.add_task("Com data", due_date=today + timedelta(days=5))
-        self.add_task(
-            "Com data no trabalho", task_list=work, due_date=today - timedelta(days=1)
-        )
+        self.add_task("Atrasada", due_date=today - timedelta(days=1))
         self.add_task("Sem data")
         self.add_task("Só início", start_date=today)
         self.add_task("Feita com data", due_date=today, done=True)
         self.assertEqual(
-            self.titles("/planejado"), ["Com data no trabalho", "Com data"]
+            self.titles("/tarefas?vencimento=com-data"), ["Atrasada", "Com data"]
         )
-        self.assertEqual(self.props("/planejado")["completed"], [])
 
-    def test_a_completed_task_goes_to_completed_and_returns_to_its_place_when_reopened(
+    def test_the_table_opens_with_only_pending_tasks_and_the_status_filter_shows_the_completed(
         self,
     ):
-        self.add_task("Primeira")
-        task = self.add_task("Segunda")
-        self.add_task("Terceira")
-        url = f"/listas/{self.casa.id}"
-        self.client.post(f"/tarefas/{task.id}/concluir")
-        self.assertEqual(self.titles(url), ["Terceira", "Primeira"])
-        self.assertEqual(self.titles(url, "completed"), ["Segunda"])
-        self.client.post(f"/tarefas/{task.id}/concluir")
-        self.assertEqual(self.titles(url), ["Terceira", "Segunda", "Primeira"])
-        self.assertEqual(self.titles(url, "completed"), [])
+        self.add_task("Pendente")
+        self.add_task("Concluída", done=True)
+        self.assertEqual(self.titles("/tarefas"), ["Pendente"])
+        self.assertEqual(self.titles("/tarefas?situacao=concluidas"), ["Concluída"])
+        self.assertEqual(
+            self.titles(f"/tarefas?situacao={self.feito.id}"), ["Concluída"]
+        )
+        self.assertEqual(
+            sorted(self.titles("/tarefas?situacao=todas")), ["Concluída", "Pendente"]
+        )
 
     def test_a_start_after_the_due_date_is_refused(self):
         task = self.add_task("Viagem")
@@ -371,28 +424,32 @@ class TaskRuleTests(AppTestCase):
         )
         self.add_task("Concluída no mês", due_date=date(2026, 12, 15), done=True)
         self.add_task("Sem data")
-        events = self.props("/calendario?mes=2026-12")["events"]
-        self.assertEqual(
-            sorted(e["title"] for e in events),
-            ["Atravessa o mês", "Começou antes", "No mês"],
-        )
+        for url in [
+            "/tarefas?visao=calendario&mes=2026-12",
+            "/tarefas?visao=calendario&mes=2026-12&situacao=todas",
+        ]:
+            events = self.props(url)["events"]
+            self.assertEqual(
+                sorted(e["title"] for e in events),
+                ["Atravessa o mês", "Começou antes", "No mês"],
+                url,
+            )
         started = next(e for e in events if e["title"] == "Começou antes")
         self.assertEqual(
             (started["start"], started["end"]), ("2026-11-28", "2026-12-02")
         )
 
-    def test_a_field_turned_off_in_the_parameters_disappears_from_the_detail_and_the_stored_value_stays(
+    def test_a_field_turned_off_in_the_parameters_disappears_from_the_task_page_and_the_stored_value_stays(
         self,
     ):
         task = self.add_task("Reunião", location="Sala 2", tags=["equipe"])
-        self.client.post(
+        self.post_json(
             f"/espacos/{self.space.id}/parametros/campos/salvar",
             {"location": False, "duration": True, "tags": True},
-            content_type="application/json",
         )
-        detail = self.props(f"/todas?tarefa={task.id}")["task"]
+        detail = self.props(f"/tarefas/{task.id}")["task"]
         self.assertNotIn("location", detail)
-        self.assertEqual(detail["tags"], "equipe")
+        self.assertEqual(detail["tags"], ["equipe"])
         self.save_task(task, title="Reunião geral", location="")
         task.refresh_from_db()
         self.assertEqual((task.title, task.location), ("Reunião geral", "Sala 2"))
@@ -409,22 +466,34 @@ class TaskRuleTests(AppTestCase):
         )
         self.assertFalse(self.space.lists.filter(name="Casa").exists())
 
+    def test_the_last_list_of_the_space_cannot_be_deleted(self):
+        self.space.lists.exclude(pk=self.casa.pk).delete()
+        self.add_task("Fica")
+        self.client.post(f"/listas/{self.casa.id}/excluir")
+        self.assertTrue(self.space.lists.filter(pk=self.casa.pk).exists())
+        self.assertTrue(Task.objects.filter(title="Fica").exists())
+        self.assertEqual(
+            self.session_errors(), {"list": "O espaço precisa de pelo menos uma lista."}
+        )
+
+    def test_a_task_created_without_a_list_goes_to_the_first_list_of_the_space(self):
+        self.space.lists.create(name="Trabalho")
+        self.post_json("/tarefas/criar", {"title": "Sem lista", "task_list": ""})
+        self.assertEqual(Task.objects.get(title="Sem lista").task_list, self.casa)
+
+    def test_the_only_list_of_the_space_does_not_show_delete(self):
+        def can_delete():
+            return self.props(f"/listas/{self.casa.id}")["list"]["canDelete"]
+
+        self.assertTrue(can_delete())
+        self.space.lists.exclude(pk=self.casa.pk).delete()
+        self.assertFalse(can_delete())
+
     def test_searching_agua_finds_agua_with_accent_in_the_title_and_in_the_tags(self):
         self.add_task("Comprar Água")
         self.add_task("Trocar o filtro", tags=["ÁGUA"])
         self.add_task("Comprar pão")
         self.assertEqual(
-            sorted(self.titles("/todas?busca=agua")),
+            sorted(self.titles("/tarefas?busca=agua")),
             ["Comprar Água", "Trocar o filtro"],
-        )
-
-
-class RegisterFormTests(TestCase):
-    def test_the_password_mismatch_message_does_not_change_other_password_forms(self):
-        before = dict(UserCreationForm.error_messages)
-        RegisterForm()
-        self.assertEqual(UserCreationForm.error_messages, before)
-        self.assertEqual(
-            RegisterForm().error_messages["password_mismatch"],
-            "As senhas não são iguais.",
         )

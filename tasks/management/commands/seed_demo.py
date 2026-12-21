@@ -73,6 +73,7 @@ class Command(BaseCommand):
         def day(offset):
             return today.replace(day=min(max(today.day + offset, 1), month_days))
 
+        space.lists.all().delete()
         for (name, color), tasks in SAMPLE_LISTS.items():
             task_list = space.lists.create(name=name, color=color)
             for title, data in tasks:
@@ -93,6 +94,6 @@ class Command(BaseCommand):
                 for step in data.get("steps", []):
                     task.steps.create(title=step)
         Preferences.objects.update_or_create(
-            user=user, defaults={"completions": ["list-created", "task-added"]}
+            user=user, defaults={"completions": ["task-created", "task-completed"]}
         )
         self.stdout.write(f"Conta criada. Usuário: demo  Senha: {password}")

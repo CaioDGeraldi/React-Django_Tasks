@@ -21,6 +21,8 @@ class LoginForm(AuthenticationForm):
 
 
 class RegisterForm(UserCreationForm):
+    password2 = None
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["username"].error_messages.update(
@@ -28,11 +30,9 @@ class RegisterForm(UserCreationForm):
             unique="Este usuário já existe. Escolha outro.",
         )
         self.fields["password1"].error_messages["required"] = "Informe uma senha."
-        self.fields["password2"].error_messages["required"] = "Repita a senha."
-        self.error_messages = {
-            **self.error_messages,
-            "password_mismatch": "As senhas não são iguais.",
-        }
+
+    def validate_password_for_user(self, user, password_field_name="password1"):
+        super().validate_password_for_user(user, password_field_name)
 
 
 class TaskListForm(forms.ModelForm):
@@ -45,17 +45,42 @@ class TaskListForm(forms.ModelForm):
         }
 
 
-class TaskTitleForm(forms.ModelForm):
+DATE_INVALID = {"invalid": "Use uma data como 31/12/2026."}
+PRIORITY_INVALID = {"invalid_choice": "Escolha uma das prioridades."}
+LIST_INVALID = {"invalid_choice": "Escolha uma das listas."}
+
+
+class TaskCreateForm(forms.ModelForm):
     class Meta:
         model = Task
-        fields = ["title"]
-        error_messages = {"title": TITLE_REQUIRED}
+        fields = ["title", "task_list", "due_date", "priority"]
+        error_messages = {
+            "title": TITLE_REQUIRED,
+            "task_list": LIST_INVALID,
+            "due_date": DATE_INVALID,
+            "priority": PRIORITY_INVALID,
+        }
+
+    def __init__(self, *args, space, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.space = space
+        self.fields["task_list"].queryset = space.lists.all()
+        self.fields["task_list"].required = False
+        self.fields["priority"].required = False
+
+    def clean_task_list(self):
+        return self.cleaned_data["task_list"] or self.space.first_list()
+
+    def clean_priority(self):
+        return self.cleaned_data["priority"] or Task.Priority.NONE
 
 
 class DurationField(forms.Field):
     def to_python(self, value):
         if value in (None, ""):
             return None
+        if isinstance(value, int):
+            return value
         if not isinstance(value, dict):
             raise forms.ValidationError("Informe horas e minutos.")
         hours, minutes = value.get("hours") or 0, value.get("minutes") or 0
@@ -92,6 +117,7 @@ class TaskForm(forms.ModelForm):
         model = Task
         fields = [
             "title",
+            "task_list",
             "status",
             "priority",
             "due_date",
@@ -104,15 +130,17 @@ class TaskForm(forms.ModelForm):
         ]
         error_messages = {
             "title": TITLE_REQUIRED,
-            "due_date": {"invalid": "Use uma data como 31/12/2026."},
-            "start_date": {"invalid": "Use uma data como 31/12/2026."},
+            "task_list": LIST_INVALID,
+            "due_date": DATE_INVALID,
+            "start_date": DATE_INVALID,
             "due_time": {"invalid": "Use um horário como 14:30."},
             "status": {"invalid_choice": "Escolha uma das situações."},
-            "priority": {"invalid_choice": "Escolha uma das prioridades."},
+            "priority": PRIORITY_INVALID,
         }
 
     def __init__(self, *args, space, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["task_list"].queryset = space.lists.all()
         self.fields["status"].queryset = Status.objects.filter(space=space)
         for field, setting in self.optional_fields.items():
             if not getattr(space, setting):

@@ -20,6 +20,7 @@ class Space(models.Model):
         Membership.objects.create(space=space, user=user, role=Membership.Role.OWNER)
         space.statuses.create(name="A fazer", position=1, completes=False)
         space.statuses.create(name="Feito", position=2, completes=True)
+        space.lists.create(name="Minhas tarefas")
         return space
 
     def invite(self, user):
@@ -32,6 +33,9 @@ class Space(models.Model):
 
     def first_status(self, completes):
         return self.statuses.filter(completes=completes).first()
+
+    def first_list(self):
+        return self.lists.first()
 
 
 class Membership(models.Model):
@@ -71,6 +75,21 @@ class Status(models.Model):
             kinds.add(self.completes if completes is None else completes)
         return kinds == {True, False}
 
+    def can_be_deleted(self):
+        return not self.tasks.exists() and self.keeps_both_kinds(deleting=True)
+
+    def previous(self):
+        ordered = list(self.space.statuses.all())
+        index = ordered.index(self)
+        return ordered[index - 1] if index else None
+
+    def place_after(self, previous):
+        ordered = [s for s in self.space.statuses.all() if s.pk != self.pk]
+        index = ordered.index(previous) + 1 if previous else 0
+        ordered.insert(index, self)
+        for position, status in enumerate(ordered, start=1):
+            Status.objects.filter(pk=status.pk).update(position=position)
+
     def delete(self, *args, **kwargs):
         if self.tasks.exists():
             raise ValidationError(
@@ -99,6 +118,11 @@ class TaskList(models.Model):
     class Meta:
         ordering = ["name", "id"]
 
+    def delete(self, *args, **kwargs):
+        if self.space.lists.count() == 1:
+            raise ValidationError("O espaço precisa de pelo menos uma lista.")
+        return super().delete(*args, **kwargs)
+
 
 class Task(models.Model):
     class Priority(models.TextChoices):
@@ -124,7 +148,11 @@ class Task(models.Model):
     tags = models.JSONField(default=list, blank=True)
 
     class Meta:
-        ordering = ["-id"]
+        ordering = [
+            models.F("due_date").asc(nulls_last=True),
+            models.F("due_time").asc(nulls_first=True),
+            "-id",
+        ]
 
     @property
     def space(self):
@@ -166,3 +194,4 @@ class Preferences(models.Model):
     guidance_mode = models.CharField(max_length=10, default="adaptive")
     completions = models.JSONField(default=list, blank=True)
     menu_collapsed = models.BooleanField(default=False)
+    shortcuts = models.JSONField(default=list, blank=True)

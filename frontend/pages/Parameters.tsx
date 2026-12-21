@@ -3,10 +3,10 @@ import { Link, usePage } from "@inertiajs/react";
 import { withAppLayout } from "../AppLayout";
 import type { SharedProps, SpaceInfo } from "../types";
 
-type Props = SharedProps & { space: SpaceInfo };
+type Props = SharedProps & { space: SpaceInfo; onlyLists: boolean };
 
 export default function Parameters() {
-  const { space } = usePage<Props>().props;
+  const { space, onlyLists } = usePage<Props>().props;
   const base = `/espacos/${space.id}/parametros`;
   const settings = [
     {
@@ -24,7 +24,7 @@ export default function Parameters() {
       name: "Campos da tarefa",
       support: "Local, duração e etiquetas na tarefa e na busca.",
     },
-  ];
+  ].filter(({ href }) => !onlyLists || href === `${base}/listas`);
   return (
     <Page title="Parâmetros">
       <Card title="Tarefas" headingLevel={2}>

@@ -26,7 +26,7 @@ import { post } from "../post";
 import type { Option, SharedProps, TaskRow } from "../types";
 
 type Filters = Record<
-  "busca" | "lista" | "situacao" | "prioridade" | "vencimento",
+  "busca" | "lista" | "situacao" | "prioridade" | "vencimento" | "responsavel",
   string
 >;
 
@@ -36,6 +36,8 @@ type Props = SharedProps & {
   lists: Option[];
   statuses: Option[];
   hasTasks: boolean;
+  canEdit: boolean;
+  people: Option[] | null;
   tasks?: TaskRow[];
   month?: string;
   events?: {
@@ -80,8 +82,18 @@ function address(params: Record<string, string>) {
 }
 
 export default function Tasks() {
-  const { view, filters, lists, statuses, hasTasks, tasks, month, events } =
-    usePage<Props>().props;
+  const {
+    view,
+    filters,
+    lists,
+    statuses,
+    hasTasks,
+    canEdit,
+    people,
+    tasks,
+    month,
+    events,
+  } = usePage<Props>().props;
   const [creating, setCreating] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<number>();
   const [page, setPage] = useState(1);
@@ -105,12 +117,16 @@ export default function Tasks() {
   return (
     <Page
       title="Tarefas"
-      primaryAction={{
-        id: "create-task",
-        label: "Criar tarefa",
-        icon: "add",
-        onClick: () => setCreating(true),
-      }}
+      primaryAction={
+        canEdit
+          ? {
+              id: "create-task",
+              label: "Criar tarefa",
+              icon: "add",
+              onClick: () => setCreating(true),
+            }
+          : undefined
+      }
       secondaryActions={[
         { label: "Ver tutorial", onClick: () => setTutorialStep(0) },
       ]}
@@ -132,6 +148,7 @@ export default function Tasks() {
               filters={filters}
               lists={lists}
               statuses={statuses}
+              people={people}
               onChange={filter}
             />
           </div>
@@ -144,6 +161,8 @@ export default function Tasks() {
               tasks={tasks ?? []}
               statuses={statuses}
               hasTasks={hasTasks}
+              canEdit={canEdit}
+              people={people}
               filtered={Object.values(filters).some(Boolean)}
               page={page}
               onPageChange={setPage}
@@ -154,6 +173,7 @@ export default function Tasks() {
                   situacao: "",
                   prioridade: "",
                   vencimento: "",
+                  responsavel: "",
                 })
               }
             />
@@ -164,7 +184,9 @@ export default function Tasks() {
         <CreateTaskModal lists={lists} onClose={() => setCreating(false)} />
       )}
       <Tutorial
-        steps={tutorialSteps}
+        steps={tutorialSteps.filter(
+          ({ target }) => canEdit || target !== "create-task",
+        )}
         step={tutorialStep}
         onStepChange={setTutorialStep}
       />
@@ -176,11 +198,13 @@ function Filters({
   filters,
   lists,
   statuses,
+  people,
   onChange,
 }: {
   filters: Filters;
   lists: Option[];
   statuses: Option[];
+  people: Option[] | null;
   onChange: (changes: Partial<Filters>) => void;
 }) {
   const [query, setQuery] = useState(filters.busca);
@@ -192,7 +216,9 @@ function Filters({
   const select =
     (field: keyof Filters) => (event: { target: { value: string } }) =>
       onChange({ [field]: event.target.value });
-  const active = (["lista", "situacao", "prioridade", "vencimento"] as const)
+  const active = (
+    ["lista", "situacao", "prioridade", "vencimento", "responsavel"] as const
+  )
     .map((field) => filters[field])
     .filter(Boolean).length;
 
@@ -203,7 +229,13 @@ function Filters({
       onQueryChange={setQuery}
       activeFilters={active}
       onClearFilters={() =>
-        onChange({ lista: "", situacao: "", prioridade: "", vencimento: "" })
+        onChange({
+          lista: "",
+          situacao: "",
+          prioridade: "",
+          vencimento: "",
+          responsavel: "",
+        })
       }
     >
       <SelectField
@@ -256,6 +288,17 @@ function Filters({
           { value: "sem-data", label: "Sem data" },
         ]}
       />
+      {people && (
+        <SelectField
+          id="filter-assignee"
+          label="Responsável"
+          width="half"
+          placeholder="Todos"
+          value={filters.responsavel}
+          onChange={select("responsavel")}
+          options={people}
+        />
+      )}
     </SearchFilters>
   );
 }
@@ -264,6 +307,8 @@ function TaskTable({
   tasks,
   statuses,
   hasTasks,
+  canEdit,
+  people,
   filtered,
   page,
   onPageChange,
@@ -272,6 +317,8 @@ function TaskTable({
   tasks: TaskRow[];
   statuses: Option[];
   hasTasks: boolean;
+  canEdit: boolean;
+  people: Option[] | null;
   filtered: boolean;
   page: number;
   onPageChange: (page: number) => void;
@@ -322,28 +369,42 @@ function TaskTable({
             label: "Prioridade",
             value: ({ priority }) => priorityNames[priority],
           },
+          ...(people
+            ? [
+                {
+                  id: "assignees",
+                  label: "Responsáveis",
+                  value: ({ assignees }: TaskRow) =>
+                    assignees || "Sem responsáveis",
+                },
+              ]
+            : []),
         ]}
         pagination={{
           page: shownPage,
           total: tasks.length,
           onPageChange,
         }}
-        selection={{
-          selectedIds,
-          onChange: setSelectedIds,
-          actions: [
-            {
-              label: "Concluir",
-              icon: "selected",
-              onClick: () =>
-                void post("/tarefas/concluir", { ids: selectedIds }).then(
-                  () => setSelectedIds([]),
-                  () => {},
-                ),
-            },
-            { label: "Mover para", onClick: () => setMoving(true) },
-          ],
-        }}
+        selection={
+          canEdit
+            ? {
+                selectedIds,
+                onChange: setSelectedIds,
+                actions: [
+                  {
+                    label: "Concluir",
+                    icon: "selected",
+                    onClick: () =>
+                      void post("/tarefas/concluir", { ids: selectedIds }).then(
+                        () => setSelectedIds([]),
+                        () => {},
+                      ),
+                  },
+                  { label: "Mover para", onClick: () => setMoving(true) },
+                ],
+              }
+            : undefined
+        }
         emptyState={
           hasTasks
             ? {

@@ -28,10 +28,11 @@ def spaces_menu(user):
         {
             "id": space.id,
             "name": space.name,
-            "isOwner": space.is_owner(user),
+            "role": space.role_of(user),
+            "personal": space.personal,
             "active": space == active,
         }
-        for space in user.spaces.order_by("id")
+        for space in user.spaces.order_by("-personal", "name", "id")
     ]
 
 

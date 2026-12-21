@@ -13,7 +13,8 @@ import { brand } from "../AppLayout";
 import type { SharedProps } from "../types";
 
 export default function Login() {
-  const { errors } = usePage<SharedProps>().props;
+  const { errors, next } = usePage<SharedProps & { next: string | null }>()
+    .props;
   const [values, setValues] = useState({ username: "", password: "" });
   const [sending, setSending] = useState(false);
   const general = errors.__all__;
@@ -34,7 +35,7 @@ export default function Login() {
         onSubmit={(event) => {
           event.preventDefault();
           setSending(true);
-          post("/entrar", values).catch(() => setSending(false));
+          post("/entrar", { ...values, next }).catch(() => setSending(false));
         }}
       >
         <ErrorSummary
@@ -71,7 +72,16 @@ export default function Login() {
         />
       </Form>
       <p>
-        Primeira vez? <Link href="/criar-conta">Criar conta</Link>
+        Primeira vez?{" "}
+        <Link
+          href={
+            next
+              ? `/criar-conta?next=${encodeURIComponent(next)}`
+              : "/criar-conta"
+          }
+        >
+          Criar conta
+        </Link>
       </p>
     </StandalonePage>
   );

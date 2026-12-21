@@ -5,7 +5,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
-from .models import Membership, Space, Status, Task
+from .models import Comment, Invitation, Membership, Preferences, Space, Status, Task
 
 INERTIA = {"X-Inertia": "true", "X-Inertia-Version": "1.0"}
 
@@ -107,47 +107,6 @@ class AccessTests(AppTestCase):
         self.assertTrue(other_space.lists.filter(name="Particular").exists())
         self.assertFalse(other_space.lists.filter(name="Invadido").exists())
 
-    def test_whoever_is_not_the_space_owner_does_not_open_or_change_the_parameters(
-        self,
-    ):
-        team = Space.objects.create(name="Equipe")
-        Membership.objects.create(
-            space=team, user=self.create_person("dono"), role=Membership.Role.OWNER
-        )
-        team.statuses.create(name="A fazer", position=1)
-        done = team.statuses.create(name="Feito", position=2, completes=True)
-        shared = team.lists.create(name="Compartilhada")
-        team.invite(self.user)
-
-        for url in [
-            f"/espacos/{team.id}/parametros",
-            f"/espacos/{team.id}/parametros/situacoes",
-            f"/espacos/{team.id}/parametros/listas",
-            f"/espacos/{team.id}/parametros/campos",
-            f"/situacoes/{done.id}",
-            f"/listas/{shared.id}",
-        ]:
-            self.assertEqual(self.client.get(url).status_code, 403, url)
-        posts = [
-            (f"/espacos/{team.id}/parametros/situacoes/criar", {"name": "Nova"}),
-            (f"/espacos/{team.id}/parametros/listas/criar", {"name": "Nova"}),
-            (f"/espacos/{team.id}/parametros/campos/salvar", {}),
-            (f"/situacoes/{done.id}/salvar", {"name": "Mudou"}),
-            (f"/situacoes/{done.id}/excluir", {}),
-            (f"/listas/{shared.id}/salvar", {"name": "Mudou"}),
-            (f"/listas/{shared.id}/excluir", {}),
-        ]
-        for url, data in posts:
-            self.assertEqual(self.client.post(url, data).status_code, 403, url)
-        team.refresh_from_db()
-        self.assertEqual(
-            list(team.statuses.values_list("name", flat=True)), ["A fazer", "Feito"]
-        )
-        self.assertEqual(
-            list(team.lists.values_list("name", flat=True)), ["Compartilhada"]
-        )
-        self.assertTrue(team.location_enabled)
-
     def test_creating_the_account_creates_the_personal_space_with_the_person_as_owner_the_statuses_a_fazer_and_feito_and_a_list(
         self,
     ):
@@ -166,12 +125,6 @@ class AccessTests(AppTestCase):
             [("A fazer", False), ("Feito", True)],
         )
         self.assertEqual(space.lists.count(), 1)
-
-    def test_the_personal_space_refuses_invitations(self):
-        guest = self.create_person("convidado")
-        with self.assertRaises(ValidationError):
-            self.space.invite(guest)
-        self.assertEqual(self.space.memberships.count(), 1)
 
     def test_without_signing_in_every_page_leads_to_the_login(self):
         task = self.add_task("Algo")
@@ -497,3 +450,520 @@ class TaskRuleTests(AppTestCase):
             sorted(self.titles("/tarefas?busca=agua")),
             ["Comprar Água", "Trocar o filtro"],
         )
+
+
+class TeamTestCase(AppTestCase):
+    def setUp(self):
+        super().setUp()
+        self.owner = self.user
+        self.member = self.create_person("bia")
+        self.reader = self.create_person("davi")
+        self.team = Space.create_for(self.owner, "Obra", personal=False)
+        for person, role in [
+            (self.member, Membership.Role.MEMBER),
+            (self.reader, Membership.Role.READER),
+        ]:
+            Membership.objects.create(space=self.team, user=person, role=role)
+        for person in self.everyone():
+            Preferences.objects.update_or_create(
+                user=person, defaults={"active_space": self.team}
+            )
+        self.obra = self.team.first_list()
+        self.task = self.add_task("Comprar cimento", task_list=self.obra)
+
+    def everyone(self):
+        return [self.owner, self.member, self.reader]
+
+    def by_role(self, owner, member, reader):
+        return [(self.owner, owner), (self.member, member), (self.reader, reader)]
+
+    def as_person(self, person):
+        self.client.force_login(person)
+
+    def membership(self, person):
+        return self.team.memberships.get(user=person)
+
+    def assert_status(self, response, allowed, url=""):
+        self.assertEqual(response.status_code, 302 if allowed else 403, url)
+
+
+class PermissionTests(TeamTestCase):
+    def test_every_role_sees_the_lists_tasks_comments_and_history(self):
+        self.task.comments.create(author=self.owner, text="Já pedi orçamento")
+        self.post_json(f"/tarefas/{self.task.id}/salvar", {"title": "Comprar areia"})
+        for person in self.everyone():
+            self.as_person(person)
+            self.assertIn("Comprar areia", self.titles("/tarefas"))
+            props = self.props(f"/tarefas/{self.task.id}")
+            self.assertEqual(
+                [c["text"] for c in props["comments"]], ["Já pedi orçamento"]
+            )
+            self.assertEqual(len(props["history"]), 1)
+
+    def test_every_role_sees_the_team_page_with_members_and_roles(self):
+        for person in self.everyone():
+            self.as_person(person)
+            members = self.props(f"/espacos/{self.team.id}/equipe")["members"]
+            self.assertEqual(
+                [(m["name"], m["role"]) for m in members],
+                [("ana", "Dono"), ("bia", "Membro"), ("davi", "Leitor")],
+            )
+
+    def test_owner_and_member_open_the_lists_section_of_the_parameters_and_the_reader_does_not(
+        self,
+    ):
+        base = f"/espacos/{self.team.id}/parametros"
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            for url in [base, f"{base}/listas", f"/listas/{self.obra.id}"]:
+                code = self.client.get(url).status_code
+                self.assertEqual(code, 200 if allowed else 403, url)
+
+    def test_owner_and_member_create_rename_and_delete_lists_and_the_reader_does_not(
+        self,
+    ):
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            name = f"Lista de {person.username}"
+            created = self.post_json(
+                f"/espacos/{self.team.id}/parametros/listas/criar",
+                {"name": name, "color": "green"},
+            )
+            self.assert_status(created, allowed)
+            extra = self.team.lists.create(name="Extra")
+            renamed = self.post_json(
+                f"/listas/{extra.id}/salvar", {"name": "Nova", "color": "blue"}
+            )
+            self.assert_status(renamed, allowed)
+            deleted = self.post_json(f"/listas/{extra.id}/excluir")
+            self.assert_status(deleted, allowed)
+            self.assertEqual(self.team.lists.filter(name=name).exists(), allowed)
+            self.assertEqual(self.team.lists.filter(pk=extra.pk).exists(), not allowed)
+            self.team.lists.filter(pk=extra.pk).delete()
+
+    def test_owner_and_member_create_edit_complete_and_delete_tasks_and_the_reader_does_not(
+        self,
+    ):
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            title = f"Tarefa de {person.username}"
+            self.assert_status(
+                self.post_json("/tarefas/criar", {"title": title}), allowed
+            )
+            task = self.add_task("Rebocar", task_list=self.obra)
+            step = task.steps.create(title="Misturar")
+            requests = [
+                (f"/tarefas/{task.id}/salvar", {"title": "Rebocar a parede"}),
+                (f"/tarefas/{task.id}/concluir", {}),
+                (f"/tarefas/{task.id}/reabrir", {}),
+                ("/tarefas/concluir", {"ids": [task.id]}),
+                ("/tarefas/mover", {"ids": [task.id], "status": task.status_id}),
+                (f"/tarefas/{task.id}/etapas", {"title": "Aplicar"}),
+                (f"/etapas/{step.id}/salvar", {"title": "Misturar bem"}),
+                (f"/etapas/{step.id}/concluir", {}),
+                (f"/etapas/{step.id}/excluir", {}),
+                (f"/tarefas/{task.id}/excluir", {}),
+            ]
+            for url, data in requests:
+                self.assert_status(self.post_json(url, data), allowed, url)
+            self.assertEqual(Task.objects.filter(title=title).exists(), allowed)
+            if not allowed:
+                task.refresh_from_db()
+                self.assertEqual(
+                    (task.title, task.done, task.steps.get().title),
+                    ("Rebocar", False, "Misturar"),
+                )
+            self.assertEqual(Task.objects.filter(pk=task.pk).exists(), not allowed)
+
+    def test_owner_and_member_can_be_assignees_and_the_reader_cannot(self):
+        for person, allowed in self.by_role(True, True, False):
+            response = self.post_json(
+                f"/tarefas/{self.task.id}/salvar", {"assignees": [person.id]}
+            )
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(self.task.assignees.filter(pk=person.pk).exists(), allowed)
+            if not allowed:
+                self.assertIn("assignees", self.session_errors())
+
+    def test_owner_and_member_set_the_assignees_and_the_reader_does_not(self):
+        for person, allowed in self.by_role(True, True, False):
+            self.task.assignees.clear()
+            self.as_person(person)
+            response = self.post_json(
+                f"/tarefas/{self.task.id}/salvar", {"assignees": [self.member.id]}
+            )
+            self.assert_status(response, allowed)
+            self.assertEqual(self.task.assignees.exists(), allowed)
+
+    def test_owner_and_member_comment_and_the_reader_does_not(self):
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            response = self.post_json(
+                f"/tarefas/{self.task.id}/comentarios", {"text": person.username}
+            )
+            self.assert_status(response, allowed)
+            self.assertEqual(
+                self.task.comments.filter(text=person.username).exists(), allowed
+            )
+
+    def test_owner_and_member_delete_their_own_comment(self):
+        for person in [self.owner, self.member]:
+            self.as_person(person)
+            comment = self.task.comments.create(author=person, text="Meu")
+            self.assert_status(
+                self.post_json(f"/comentarios/{comment.id}/excluir"), True
+            )
+            self.assertFalse(Comment.objects.filter(pk=comment.pk).exists())
+
+    def test_only_the_owner_deletes_another_persons_comment(self):
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            author = self.member if person == self.owner else self.owner
+            comment = self.task.comments.create(author=author, text="De outra pessoa")
+            self.assert_status(
+                self.post_json(f"/comentarios/{comment.id}/excluir"), allowed
+            )
+            self.assertEqual(Comment.objects.filter(pk=comment.pk).exists(), not allowed)
+
+    def test_only_the_owner_opens_and_edits_the_parameters_beyond_the_lists(self):
+        done = self.team.first_status(completes=True)
+        base = f"/espacos/{self.team.id}/parametros"
+        self.as_person(self.member)
+        self.assertTrue(self.props(base)["onlyLists"])
+        self.as_person(self.owner)
+        self.assertFalse(self.props(base)["onlyLists"])
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            for url in [
+                f"{base}/situacoes",
+                f"{base}/campos",
+                f"/situacoes/{done.id}",
+            ]:
+                code = self.client.get(url).status_code
+                self.assertEqual(code, 200 if allowed else 403, url)
+            for url, data in [
+                (f"{base}/situacoes/criar", {"name": "Nova"}),
+                (f"/situacoes/{done.id}/salvar", {"name": "Pronto", "completes": True}),
+                (f"{base}/campos/salvar", {"location": True}),
+            ]:
+                self.assert_status(self.post_json(url, data), allowed, url)
+            self.assertEqual(self.team.statuses.filter(name="Nova").exists(), allowed)
+            self.team.statuses.filter(name="Nova").delete()
+        self.as_person(self.member)
+        self.assert_status(self.post_json(f"/situacoes/{done.id}/excluir"), False)
+        self.assertTrue(Status.objects.filter(pk=done.pk).exists())
+
+    def test_only_the_owner_creates_and_cancels_invitations(self):
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            created = self.post_json(
+                f"/espacos/{self.team.id}/convites/criar", {"role": "member"}
+            )
+            self.assert_status(created, allowed)
+            invitation = self.team.invite(self.owner, Membership.Role.MEMBER)
+            canceled = self.post_json(
+                f"/espacos/{self.team.id}/convites/cancelar", {"ids": [invitation.id]}
+            )
+            self.assert_status(canceled, allowed)
+            invitation.refresh_from_db()
+            self.assertEqual(invitation.canceled_at is not None, allowed)
+        self.assertEqual(self.team.invitations.count(), 4)
+
+    def test_only_the_owner_changes_roles_and_removes_people(self):
+        guest = self.create_person("eva")
+        guest_membership = Membership.objects.create(
+            space=self.team, user=guest, role=Membership.Role.MEMBER
+        )
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            page = self.client.get(f"/espacos/{self.team.id}/equipe/{guest_membership.id}")
+            self.assertEqual(page.status_code, 200 if allowed else 403)
+            changed = self.post_json(
+                f"/membros/{guest_membership.id}/papel", {"role": "reader"}
+            )
+            self.assert_status(changed, allowed)
+            guest_membership.refresh_from_db()
+            self.assertEqual(guest_membership.role == "reader", allowed)
+            if allowed:
+                guest_membership.role = Membership.Role.MEMBER
+                guest_membership.save()
+        for person in [self.member, self.reader]:
+            self.as_person(person)
+            self.assert_status(
+                self.post_json(f"/membros/{guest_membership.id}/remover"), False
+            )
+            self.assertTrue(Membership.objects.filter(pk=guest_membership.pk).exists())
+        self.as_person(self.owner)
+        self.assert_status(
+            self.post_json(f"/membros/{guest_membership.id}/remover"), True
+        )
+        self.assertFalse(Membership.objects.filter(pk=guest_membership.pk).exists())
+
+    def test_only_the_owner_sees_the_space_record(self):
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            props = self.props(f"/espacos/{self.team.id}/equipe")
+            self.assertEqual("events" in props, allowed)
+            self.assertEqual("invitations" in props, allowed)
+
+    def test_only_the_owner_renames_and_deletes_the_space(self):
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            renamed = self.post_json(
+                f"/espacos/{self.team.id}/salvar", {"name": f"Obra de {person}"}
+            )
+            self.assert_status(renamed, allowed)
+            self.team.refresh_from_db()
+            self.assertEqual(self.team.name == f"Obra de {person}", allowed)
+        for person in [self.member, self.reader]:
+            self.as_person(person)
+            self.assert_status(self.post_json(f"/espacos/{self.team.id}/excluir"), False)
+            self.assertTrue(Space.objects.filter(pk=self.team.pk).exists())
+        self.as_person(self.owner)
+        self.assert_status(self.post_json(f"/espacos/{self.team.id}/excluir"), True)
+        self.assertFalse(Space.objects.filter(pk=self.team.pk).exists())
+
+    def test_every_role_leaves_the_space_and_the_owner_only_if_not_the_last(self):
+        self.as_person(self.owner)
+        self.post_json(f"/espacos/{self.team.id}/sair")
+        self.assertTrue(self.team.memberships.filter(user=self.owner).exists())
+        self.assertIn("member", self.session_errors())
+        for person in [self.member, self.reader]:
+            self.as_person(person)
+            self.assert_status(self.post_json(f"/espacos/{self.team.id}/sair"), True)
+            self.assertFalse(self.team.memberships.filter(user=person).exists())
+        second = self.create_person("eva")
+        Membership.objects.create(space=self.team, user=second, role="owner")
+        self.as_person(self.owner)
+        self.assert_status(self.post_json(f"/espacos/{self.team.id}/sair"), True)
+        self.assertFalse(self.team.memberships.filter(user=self.owner).exists())
+
+
+class TeamRuleTests(TeamTestCase):
+    def test_whoever_is_not_in_the_space_sees_nothing_of_it_even_with_the_id(self):
+        outsider = self.create_person("zeca")
+        comment = self.task.comments.create(author=self.owner, text="Interno")
+        membership = self.membership(self.member)
+        invitation = self.team.invite(self.owner, Membership.Role.MEMBER)
+        self.as_person(outsider)
+        for url in [
+            f"/espacos/{self.team.id}/equipe",
+            f"/espacos/{self.team.id}/equipe/{membership.id}",
+            f"/tarefas/{self.task.id}",
+            f"/espacos/{self.team.id}/parametros",
+        ]:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        for url, data in [
+            ("/espacos/ativo", {"space": self.team.id}),
+            (f"/espacos/{self.team.id}/salvar", {"name": "Invadido"}),
+            (f"/espacos/{self.team.id}/excluir", {}),
+            (f"/espacos/{self.team.id}/sair", {}),
+            (f"/espacos/{self.team.id}/convites/criar", {"role": "owner"}),
+            (f"/espacos/{self.team.id}/convites/cancelar", {"ids": [invitation.id]}),
+            (f"/membros/{membership.id}/papel", {"role": "owner"}),
+            (f"/membros/{membership.id}/remover", {}),
+            (f"/tarefas/{self.task.id}/comentarios", {"text": "Invadido"}),
+            (f"/comentarios/{comment.id}/excluir", {}),
+        ]:
+            self.assertEqual(self.post_json(url, data).status_code, 404, url)
+        self.team.refresh_from_db()
+        self.assertEqual(self.team.name, "Obra")
+        self.assertEqual(self.team.memberships.count(), 3)
+        self.assertTrue(Comment.objects.filter(pk=comment.pk).exists())
+        self.assertNotIn("Comprar cimento", self.titles("/tarefas?situacao=todas"))
+
+    def test_the_last_owner_neither_leaves_nor_is_demoted(self):
+        own = self.membership(self.owner)
+        self.post_json(f"/membros/{own.id}/papel", {"role": "member"})
+        self.assertIn("role", self.session_errors())
+        self.post_json(f"/membros/{own.id}/remover")
+        self.post_json(f"/espacos/{self.team.id}/sair")
+        own.refresh_from_db()
+        self.assertEqual(own.role, Membership.Role.OWNER)
+
+    def test_the_personal_space_accepts_neither_invitation_nor_deletion(self):
+        with self.assertRaises(ValidationError):
+            self.space.invite(self.owner, Membership.Role.MEMBER)
+        for url, data in [
+            (f"/espacos/{self.space.id}/convites/criar", {"role": "member"}),
+            (f"/espacos/{self.space.id}/excluir", {}),
+        ]:
+            self.assertEqual(self.post_json(url, data).status_code, 404, url)
+        self.assertEqual(self.client.get(f"/espacos/{self.space.id}/equipe").status_code, 404)
+        self.assertTrue(Space.objects.filter(pk=self.space.pk).exists())
+        self.assertFalse(self.space.invitations.exists())
+
+    def test_an_expired_canceled_or_used_invitation_is_refused(self):
+        guest = self.create_person("eva")
+        expired = self.team.invite(self.owner, Membership.Role.MEMBER)
+        expired.expires_at = timezone.now() - timedelta(minutes=1)
+        expired.save()
+        canceled = self.team.invite(self.owner, Membership.Role.MEMBER)
+        canceled.cancel(self.owner)
+        used = self.team.invite(self.owner, Membership.Role.MEMBER)
+        used.accept(self.create_person("fabio"))
+        self.as_person(guest)
+        for invitation in [expired, canceled, used]:
+            self.assertTrue(
+                self.props(f"/convites/{invitation.token}")["problem"], invitation
+            )
+            self.post_json(f"/convites/{invitation.token}/aceitar")
+            self.assertIn("invitation", self.session_errors())
+            self.assertFalse(self.team.memberships.filter(user=guest).exists())
+
+    def test_the_invitation_gives_the_chosen_role_and_serves_one_person_only(self):
+        invitation = self.team.invite(self.owner, Membership.Role.READER)
+        first, second = self.create_person("eva"), self.create_person("fabio")
+        self.as_person(first)
+        self.assertEqual(
+            self.post_json(f"/convites/{invitation.token}/aceitar")["Location"], "/inicio"
+        )
+        self.assertEqual(self.team.role_of(first), Membership.Role.READER)
+        self.assertTrue(
+            next(s for s in self.props("/inicio")["spaces"] if s["active"])["id"]
+            == self.team.id
+        )
+        self.as_person(second)
+        self.post_json(f"/convites/{invitation.token}/aceitar")
+        self.assertIsNone(self.team.role_of(second))
+        member_invitation = self.team.invite(self.owner, Membership.Role.MEMBER)
+        self.as_person(self.reader)
+        self.post_json(f"/convites/{member_invitation.token}/aceitar")
+        self.assertEqual(self.team.role_of(self.reader), Membership.Role.READER)
+
+    def test_an_invitation_opened_before_another_person_used_it_is_refused(self):
+        invitation = self.team.invite(self.owner, Membership.Role.MEMBER)
+        opened_by_eva = Invitation.objects.get(pk=invitation.pk)
+        opened_by_fabio = Invitation.objects.get(pk=invitation.pk)
+        eva, fabio = self.create_person("eva"), self.create_person("fabio")
+        opened_by_eva.accept(eva)
+        with self.assertRaises(ValidationError):
+            opened_by_fabio.accept(fabio)
+        self.assertIsNone(self.team.role_of(fabio))
+
+    def test_whoever_leaves_loses_access_at_once_and_stops_being_assignee_of_the_space_tasks(
+        self,
+    ):
+        done = self.add_task("Comprar areia", task_list=self.obra, done=True)
+        for task in [self.task, done]:
+            task.assignees.add(self.member)
+        self.as_person(self.member)
+        self.post_json(f"/espacos/{self.team.id}/sair")
+        self.assertEqual(self.client.get(f"/tarefas/{self.task.id}").status_code, 404)
+        self.assertEqual(
+            self.client.get(f"/espacos/{self.team.id}/equipe").status_code, 404
+        )
+        self.assertFalse(self.member.assigned_tasks.exists())
+        self.task.comments.create(author=self.owner, text="Ok")
+        self.as_person(self.owner)
+        history = self.props(f"/tarefas/{self.task.id}")["history"]
+        self.assertEqual(
+            [(h["who"], h["what"]) for h in history],
+            [("bia", "tirou bia dos responsáveis")],
+        )
+
+    def test_removed_from_the_active_space_the_person_goes_back_to_the_personal_space(
+        self,
+    ):
+        self.post_json(f"/membros/{self.membership(self.member).id}/remover")
+        self.as_person(self.member)
+        active = next(s for s in self.props("/inicio")["spaces"] if s["active"])
+        self.assertEqual(active["id"], self.member.spaces.get(personal=True).id)
+
+    def test_demoted_to_reader_stops_being_assignee_of_the_pending_tasks_and_the_history_records_it(
+        self,
+    ):
+        done = self.add_task("Comprar areia", task_list=self.obra, done=True)
+        for task in [self.task, done]:
+            task.assignees.add(self.member)
+        self.post_json(
+            f"/membros/{self.membership(self.member).id}/papel", {"role": "reader"}
+        )
+        self.assertEqual(list(self.member.assigned_tasks.all()), [done])
+        change = self.task.changes.get()
+        self.assertEqual(
+            (change.author, change.description()),
+            (self.owner, "tirou bia dos responsáveis"),
+        )
+        self.assertFalse(done.changes.exists())
+
+    def test_assigned_to_me_shows_only_the_pending_tasks_of_the_active_space_where_the_person_is_assignee(
+        self,
+    ):
+        done = self.add_task("Comprar areia", task_list=self.obra, done=True)
+        other = self.add_task("Pintar", task_list=self.obra)
+        mine_elsewhere = self.add_task("Minha em outro espaço")
+        for task in [self.task, done, mine_elsewhere]:
+            task.assignees.add(self.owner)
+        other.assignees.add(self.member)
+        self.assertEqual(self.titles("/inicio", "assignedToMe"), ["Comprar cimento"])
+        self.post_json("/espacos/ativo", {"space": self.space.id})
+        self.assertNotIn("assignedToMe", self.props("/inicio"))
+
+    def test_changing_a_task_field_records_who_when_before_and_after_in_the_history(
+        self,
+    ):
+        self.as_person(self.member)
+        moment = timezone.now()
+        self.post_json(
+            f"/tarefas/{self.task.id}/salvar",
+            {"title": "Comprar cimento e areia", "assignees": [self.member.id]},
+        )
+        changes = {c.field: c for c in self.task.changes.all()}
+        self.assertEqual(set(changes), {"title", "assignees"})
+        title = changes["title"]
+        self.assertEqual(
+            (title.author, title.before, title.after),
+            (self.member, "Comprar cimento", "Comprar cimento e areia"),
+        )
+        self.assertGreaterEqual(title.created_at, moment)
+        entries = self.props(f"/tarefas/{self.task.id}")["history"]
+        self.assertEqual(
+            {entry["what"] for entry in entries},
+            {
+                "mudou o título de “Comprar cimento” para “Comprar cimento e areia”",
+                "pôs bia como responsável",
+            },
+        )
+        self.assertTrue(all(entry["who"] == "bia" for entry in entries))
+        self.post_json(f"/tarefas/{self.task.id}/concluir")
+        self.assertEqual(self.task.changes.first().field, "status")
+
+    def test_the_space_record_keeps_entries_exits_roles_and_invitations(self):
+        invitation = self.team.invite(self.owner, Membership.Role.MEMBER)
+        self.team.invite(self.owner, Membership.Role.READER).cancel(self.owner)
+        guest = self.create_person("eva")
+        invitation.accept(guest)
+        self.membership(self.reader).change_role(Membership.Role.MEMBER, self.owner)
+        self.membership(guest).leave(self.owner)
+        self.membership(self.member).leave(self.member)
+        events = self.props(f"/espacos/{self.team.id}/equipe")["events"]
+        self.assertEqual(
+            [(e["who"], e["what"]) for e in events],
+            [
+                ("bia", "saiu do espaço"),
+                ("ana", "removeu eva do espaço"),
+                ("ana", "mudou o papel de davi para Membro"),
+                ("eva", "entrou como Membro por um convite"),
+                ("ana", "cancelou um convite de Leitor"),
+                ("ana", "gerou um convite de Leitor"),
+                ("ana", "gerou um convite de Membro"),
+                ("ana", "criou o espaço"),
+            ],
+        )
+
+    def test_deleting_the_space_deletes_what_is_its_and_nothing_of_another_space(
+        self,
+    ):
+        self.task.comments.create(author=self.owner, text="Some junto")
+        self.team.invite(self.owner, Membership.Role.MEMBER)
+        mine = self.add_task("Fica no pessoal")
+        props = self.props(f"/espacos/{self.team.id}/equipe")
+        self.assertEqual((props["listCount"], props["taskCount"]), (1, 1))
+        self.post_json(f"/espacos/{self.team.id}/excluir")
+        self.assertFalse(Space.objects.filter(pk=self.team.pk).exists())
+        self.assertFalse(Task.objects.filter(pk=self.task.pk).exists())
+        self.assertFalse(Comment.objects.exists())
+        self.assertFalse(Invitation.objects.exists())
+        self.assertTrue(Task.objects.filter(pk=mine.pk).exists())
+        self.assertEqual(self.space.lists.count(), 2)

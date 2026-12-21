@@ -5,6 +5,9 @@ import { dueText, ListName, visit } from "../labels";
 import type { SharedProps, TaskRow } from "../types";
 
 type Props = SharedProps & {
+  canEdit: boolean;
+  assignedToMe?: TaskRow[];
+  userId?: number;
   overdue: TaskRow[];
   dueToday: TaskRow[];
   important: TaskRow[];
@@ -62,17 +65,36 @@ function TaskGroup({
 }
 
 export default function Home() {
-  const { overdue, dueToday, important, preferences } = usePage<Props>().props;
+  const {
+    canEdit,
+    assignedToMe,
+    userId,
+    overdue,
+    dueToday,
+    important,
+    preferences,
+  } = usePage<Props>().props;
   return (
     <Page title="Início">
       <div className="stack">
-        <Guidance
-          title="Como começar"
-          mode={preferences.guidanceMode}
-          completions={preferences.completions}
-        >
-          <p>Crie uma tarefa em Tarefas e conclua quando terminar.</p>
-        </Guidance>
+        {canEdit && (
+          <Guidance
+            title="Como começar"
+            mode={preferences.guidanceMode}
+            completions={preferences.completions}
+          >
+            <p>Crie uma tarefa em Tarefas e conclua quando terminar.</p>
+          </Guidance>
+        )}
+        {assignedToMe && (
+          <TaskGroup
+            title="Atribuídas a mim"
+            tasks={assignedToMe}
+            empty="Nenhuma tarefa atribuída a você"
+            href={`/tarefas?responsavel=${userId}`}
+            moreLabel="Ver todas as atribuídas a mim"
+          />
+        )}
         <TaskGroup
           title="Atrasadas"
           tasks={overdue}

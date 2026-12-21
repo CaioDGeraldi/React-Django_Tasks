@@ -1,6 +1,6 @@
 # Tarefas
 
-App de tarefas parametrizável, feito com o design system GOOSE. Cada pessoa entra na própria conta e organiza as tarefas do seu espaço pessoal, com listas, situações e campos definidos nos Parâmetros do espaço. Cada módulo é um item do menu, criar é por um botão que abre um modal, e a tabela leva à página do item.
+App de tarefas parametrizável, feito com o design system GOOSE. Cada pessoa entra na própria conta e organiza as tarefas do seu espaço pessoal ou de espaços de equipe, com listas, situações e campos definidos nos Parâmetros do espaço. Cada módulo é um item do menu, criar é por um botão que abre um modal, e a tabela leva à página do item.
 
 Roda no computador, com SQLite, sem instalar banco.
 
@@ -11,6 +11,9 @@ Roda no computador, com SQLite, sem instalar banco.
 - Tarefas: tabela e calendário do mês, com busca sem diferença entre acento e maiúscula e filtros por lista, situação, prioridade e vencimento
 - Página da tarefa: detalhes, datas, anotações, local, duração, etiquetas e etapas, cada grupo com o próprio "Editar"
 - Parâmetros do espaço: situações e a ordem delas, listas com cor e campos da tarefa
+- Espaços de equipe: criados pelo seletor "Espaço ativo", com os papéis Dono, Membro e Leitor
+- Equipe: membros e papéis, convite por link válido por 7 dias e para uma pessoa, e o registro de entradas, saídas, papéis e convites, que só o Dono vê
+- No espaço de equipe: responsáveis pela tarefa, "Atribuídas a mim" no Início, filtro e coluna "Responsáveis" em Tarefas, comentários e o histórico de cada mudança da tarefa
 - Aparência: tema claro, escuro ou do sistema, tamanho do texto e visão de cores
 
 ## Requisitos
@@ -36,7 +39,15 @@ npm run build
 .venv\Scripts\python manage.py runserver
 ```
 
-Abra `http://localhost:8000`. O `seed_demo` cria a conta `demo`, com listas e tarefas espalhadas pelo mês atual, e mostra a senha no terminal. Para conhecer o app do zero, use "Criar conta" na tela de entrada.
+Abra `http://localhost:8000`. O `seed_demo` cria três contas e mostra a senha de cada uma no terminal. A `demo` tem listas e tarefas espalhadas pelo mês atual no espaço pessoal. As três participam do espaço de equipe "Reforma", com tarefas atribuídas, comentários e histórico:
+
+| Conta  | Papel na Reforma | O que dá para fazer                                                   |
+| ------ | ---------------- | --------------------------------------------------------------------- |
+| `demo` | Dono             | Tudo, inclusive convidar, mudar papéis, Parâmetros e excluir o espaço |
+| `bia`  | Membro           | Criar, editar, concluir e excluir listas e tarefas, e comentar        |
+| `davi` | Leitor           | Só ver as tarefas, os comentários, o histórico e os membros           |
+
+Para entrar com um papel, saia da conta atual, entre com o usuário e a senha da tabela e escolha "Reforma" em "Espaço ativo". Para conhecer o app do zero, use "Criar conta" na tela de entrada.
 
 O banco fica em `db.sqlite3`. Para recomeçar, apague o arquivo e rode o `migrate` de novo.
 
@@ -56,7 +67,7 @@ Os testes no navegador sobem o servidor na porta 8002, com um banco próprio que
 
 ## Segurança
 
-A política de conteúdo (CSP) bloqueia script e estilo inline em todas as páginas. Toda alteração é um POST com proteção CSRF, e o servidor confere em cada leitura e escrita se a pessoa participa do espaço.
+A política de conteúdo (CSP) bloqueia script e estilo inline em todas as páginas. Toda alteração é um POST com proteção CSRF, e o servidor confere em cada leitura e escrita se a pessoa participa do espaço e se o papel dela permite a ação.
 
 ## Estrutura
 

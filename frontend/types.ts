@@ -5,10 +5,13 @@ export type Priority = "none" | "low" | "medium" | "high";
 
 export type Option = { value: string; label: string };
 
+export type Role = "owner" | "member" | "reader";
+
 export type MenuSpace = {
   id: number;
   name: string;
-  isOwner: boolean;
+  role: Role;
+  personal: boolean;
   active: boolean;
 };
 
@@ -32,6 +35,13 @@ export type SharedProps = {
 
 export type SpaceInfo = { id: number; name: string };
 
+export type HistoryItem = {
+  id: string;
+  who: string;
+  what: string;
+  when: string;
+};
+
 export type TaskRow = {
   id: number;
   title: string;
@@ -43,6 +53,7 @@ export type TaskRow = {
   dueDate: string | null;
   dueTime: string | null;
   overdue: boolean;
+  assignees: string;
 };
 
 export type TaskDetail = {
@@ -59,6 +70,8 @@ export type TaskDetail = {
   dueTime: string | null;
   startDate: string | null;
   notes: string;
+  assigneeIds: string[];
+  assignees: string;
   steps: { id: number; title: string; done: boolean }[];
   location?: string;
   durationMinutes?: number | null;

@@ -7,7 +7,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.utils import timezone
 
-from tasks.models import Preferences, Space, Task
+from tasks.models import Membership, Preferences, Space, Task
 
 SAMPLE_LISTS = {
     ("Casa", "green"): [
@@ -54,18 +54,44 @@ SAMPLE_LISTS = {
 }
 
 
+TEAM_TASKS = [
+    ("Pedir o orçamento do piso", {"due": -1, "priority": "high"}, ["demo"]),
+    ("Comprar a tinta da sala", {"due": 0}, ["bia"]),
+    ("Contratar o eletricista", {"due": 3}, ["demo", "bia"]),
+    ("Medir as janelas", {"due": 8}, []),
+    ("Escolher os azulejos", {"done": True}, ["bia"]),
+]
+
+TEAM_COMMENTS = [
+    ("Pedir o orçamento do piso", "demo", "Já liguei para duas lojas."),
+    ("Pedir o orçamento do piso", "bia", "A terceira manda até sexta."),
+    ("Comprar a tinta da sala", "bia", "Vou na loja amanhã cedo."),
+]
+
+TEAM_PEOPLE = [("bia", Membership.Role.MEMBER), ("davi", Membership.Role.READER)]
+
+
 class Command(BaseCommand):
-    help = "Cria a conta demo com listas e tarefas de exemplo no mês atual."
+    help = "Cria as contas demo, bia e davi, com tarefas de exemplo no mês atual."
 
     @transaction.atomic
     def handle(self, *args, **options):
         User = get_user_model()
-        if User.objects.filter(username="demo").exists():
+        usernames = ["demo", *(name for name, _ in TEAM_PEOPLE)]
+        if User.objects.filter(username__in=usernames).exists():
             raise CommandError(
-                "A conta demo já existe. Entre com ela ou apague o banco para recomeçar."
+                "As contas de exemplo já existem. Entre com elas ou apague o banco para recomeçar."
             )
-        password = secrets.token_urlsafe(9)
-        user = User.objects.create_user("demo", password=password)
+        passwords = {name: secrets.token_urlsafe(9) for name in usernames}
+        people = {
+            name: User.objects.create_user(name, password=passwords[name])
+            for name in usernames
+        }
+        for person in people.values():
+            Preferences.objects.create(
+                user=person, completions=["task-created", "task-completed"]
+            )
+        user = people["demo"]
         space = Space.create_personal(user)
         today = timezone.localdate()
         month_days = calendar.monthrange(today.year, today.month)[1]
@@ -93,7 +119,38 @@ class Command(BaseCommand):
                 )
                 for step in data.get("steps", []):
                     task.steps.create(title=step)
-        Preferences.objects.update_or_create(
-            user=user, defaults={"completions": ["task-created", "task-completed"]}
-        )
-        self.stdout.write(f"Conta criada. Usuário: demo  Senha: {password}")
+        self.create_team(people, day)
+        self.stdout.write("Contas criadas:")
+        for name, role in [("demo", "Dono"), ("bia", "Membro"), ("davi", "Leitor")]:
+            self.stdout.write(
+                f"  {role} da Reforma: usuário {name}  senha {passwords[name]}"
+            )
+
+    def create_team(self, people, day):
+        owner = people["demo"]
+        for name, _ in TEAM_PEOPLE:
+            Space.create_personal(people[name])
+        team = Space.create_for(owner, "Reforma", personal=False)
+        team.lists.update(name="Obra", color="lilac")
+        for name, role in TEAM_PEOPLE:
+            invitation = team.invite(owner, role)
+            invitation.accept(people[name])
+        obra = team.first_list()
+        tasks = {}
+        for title, data, assignees in TEAM_TASKS:
+            task = Task.objects.create(
+                task_list=obra,
+                title=title,
+                status=team.first_status(completes=data.get("done", False)),
+                priority=data.get("priority", Task.Priority.NONE),
+                due_date="due" in data and day(data["due"]) or None,
+            )
+            task.assignees.set(people[name] for name in assignees)
+            tasks[title] = task
+        for title, author, text in TEAM_COMMENTS:
+            tasks[title].comments.create(author=people[author], text=text)
+        changed = tasks["Comprar a tinta da sala"]
+        before = changed.values()
+        changed.priority = Task.Priority.MEDIUM
+        changed.save()
+        changed.record_changes(people["bia"], before)

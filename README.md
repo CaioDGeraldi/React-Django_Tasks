@@ -71,6 +71,11 @@ e2e/             testes no navegador, com Playwright
 
 ## Capturas
 
-As capturas das telas, em 320px, 768px e 1280px, estão anexadas ao pull request.
+As telas principais a 1280px. As capturas em 320px, 768px e 1280px, no tema claro e no escuro, estão no pull request #6.
 
-<!-- capturas: links do PR -->
+![Hoje, tema claro](https://github.com/user-attachments/assets/2e61c77a-1659-4429-bdb0-2a8f05d192e9)
+![Lista com tarefas, tema claro](https://github.com/user-attachments/assets/fc33d2cf-7457-4d87-8613-82cfea9d97b3)
+![Detalhe da tarefa, tema claro](https://github.com/user-attachments/assets/ecd20708-b120-47a9-94d4-4aca2de0448e)
+![Calendário do mês, tema claro](https://github.com/user-attachments/assets/9e9f7bcf-0f66-492b-a08b-19d1bd14ef3b)
+![Parâmetros do espaço, tema claro](https://github.com/user-attachments/assets/96ff8c45-eafc-4442-a74d-0093cecda315)
+![Hoje, tema escuro](https://github.com/user-attachments/assets/2173f2b9-d72e-4255-80ea-d8a7b732854f)

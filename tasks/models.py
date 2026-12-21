@@ -1,6 +1,10 @@
+import secrets
+from datetime import timedelta
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
+from django.utils import timezone
 
 
 class Space(models.Model):
@@ -15,21 +19,52 @@ class Space(models.Model):
 
     @classmethod
     @transaction.atomic
-    def create_personal(cls, user):
-        space = cls.objects.create(name="Pessoal", personal=True)
+    def create_for(cls, user, name="Pessoal", personal=True):
+        space = cls.objects.create(name=name, personal=personal)
         Membership.objects.create(space=space, user=user, role=Membership.Role.OWNER)
         space.statuses.create(name="A fazer", position=1, completes=False)
         space.statuses.create(name="Feito", position=2, completes=True)
         space.lists.create(name="Minhas tarefas")
+        if not personal:
+            space.events.create(author=user, kind=SpaceEvent.Kind.CREATED)
         return space
 
-    def invite(self, user):
+    @classmethod
+    def create_personal(cls, user):
+        return cls.create_for(user)
+
+    def invite(self, author, role):
         if self.personal:
             raise ValidationError("O espaço pessoal não aceita convites.")
-        Membership.objects.create(space=self, user=user, role=Membership.Role.MEMBER)
+        invitation = self.invitations.create(
+            role=role,
+            created_by=author,
+            expires_at=timezone.now() + Invitation.VALID_FOR,
+        )
+        self.events.create(
+            author=author, kind=SpaceEvent.Kind.INVITE_CREATED, role=role
+        )
+        return invitation
+
+    def role_of(self, user):
+        membership = self.memberships.filter(user=user).first()
+        return membership and membership.role
 
     def is_owner(self, user):
-        return self.memberships.filter(user=user, role=Membership.Role.OWNER).exists()
+        return self.role_of(user) == Membership.Role.OWNER
+
+    def can_edit(self, user):
+        return self.role_of(user) in Membership.EDITORS
+
+    def editors(self):
+        return self.members.model.objects.filter(
+            memberships__space=self, memberships__role__in=Membership.EDITORS
+        ).order_by("username")
+
+    @transaction.atomic
+    def delete(self, *args, **kwargs):
+        Task.objects.filter(task_list__space=self).delete()
+        return super().delete(*args, **kwargs)
 
     def first_status(self, completes):
         return self.statuses.filter(completes=completes).first()
@@ -41,7 +76,10 @@ class Space(models.Model):
 class Membership(models.Model):
     class Role(models.TextChoices):
         OWNER = "owner", "Dono"
-        MEMBER = "member", "Participante"
+        MEMBER = "member", "Membro"
+        READER = "reader", "Leitor"
+
+    EDITORS = (Role.OWNER, Role.MEMBER)
 
     space = models.ForeignKey(
         Space, on_delete=models.CASCADE, related_name="memberships"
@@ -52,11 +90,58 @@ class Membership(models.Model):
     role = models.CharField(max_length=10, choices=Role.choices)
 
     class Meta:
+        ordering = ["user__username"]
         constraints = [
             models.UniqueConstraint(
                 fields=["space", "user"], name="one_membership_per_space"
             )
         ]
+
+    def is_last_owner(self):
+        return (
+            self.role == self.Role.OWNER
+            and not self.space.memberships.filter(role=self.Role.OWNER)
+            .exclude(pk=self.pk)
+            .exists()
+        )
+
+    @transaction.atomic
+    def change_role(self, role, author):
+        if role != self.role and self.is_last_owner():
+            raise ValidationError(
+                "Esta é a única pessoa dona. Torne outra pessoa dona antes."
+            )
+        self.role = role
+        self.save(update_fields=["role"])
+        if role == self.Role.READER:
+            self.unassign(author, Task.objects.filter(status__completes=False))
+        self.space.events.create(
+            author=author,
+            kind=SpaceEvent.Kind.ROLE_CHANGED,
+            subject=self.user,
+            role=role,
+        )
+
+    @transaction.atomic
+    def leave(self, author):
+        if self.is_last_owner():
+            raise ValidationError(
+                "Você é a única pessoa dona. Torne outra pessoa dona ou exclua o espaço."
+            )
+        self.unassign(author, Task.objects.all())
+        self.delete()
+        if author == self.user:
+            self.space.events.create(author=author, kind=SpaceEvent.Kind.LEFT)
+        else:
+            self.space.events.create(
+                author=author, kind=SpaceEvent.Kind.REMOVED, subject=self.user
+            )
+
+    def unassign(self, author, tasks):
+        for task in tasks.filter(task_list__space=self.space, assignees=self.user):
+            before = task.values()
+            task.assignees.remove(self.user)
+            task.record_changes(author, before)
 
 
 class Status(models.Model):
@@ -146,6 +231,9 @@ class Task(models.Model):
     location = models.CharField(max_length=200, blank=True)
     duration_minutes = models.PositiveIntegerField(null=True, blank=True)
     tags = models.JSONField(default=list, blank=True)
+    assignees = models.ManyToManyField(
+        settings.AUTH_USER_MODEL, blank=True, related_name="assigned_tasks"
+    )
 
     class Meta:
         ordering = [
@@ -170,9 +258,102 @@ class Task(models.Model):
         if self.start_date and self.due_date and self.start_date > self.due_date:
             raise ValidationError({"start_date": "Escolha um início até o vencimento."})
 
+    def assignee_names(self):
+        return ", ".join(sorted(user.get_username() for user in self.assignees.all()))
+
+    def values(self):
+        return {
+            "title": self.title,
+            "task_list": self.task_list.name,
+            "status": self.status.name,
+            "priority": self.get_priority_display(),
+            "start_date": self.start_date and self.start_date.strftime("%d/%m/%Y"),
+            "due_date": self.due_date and self.due_date.strftime("%d/%m/%Y"),
+            "due_time": self.due_time and self.due_time.strftime("%H:%M"),
+            "notes": self.notes,
+            "location": self.location,
+            "duration_minutes": duration_text(self.duration_minutes),
+            "tags": ", ".join(self.tags),
+            "assignees": self.assignee_names(),
+        }
+
+    def record_changes(self, author, before):
+        TaskChange.objects.bulk_create(
+            TaskChange(
+                task=self,
+                author=author,
+                field=field,
+                before=before[field] or "",
+                after=after or "",
+            )
+            for field, after in self.values().items()
+            if after != before[field]
+        )
+
     def set_done(self, done):
         self.status = self.space.first_status(completes=done)
         self.save(update_fields=["status"])
+
+
+def duration_text(minutes):
+    hours, rest = divmod(minutes or 0, 60)
+    return " ".join(
+        part for part in [hours and f"{hours} h", rest and f"{rest} min"] if part
+    )
+
+
+class TaskChange(models.Model):
+    FIELD_NAMES = {
+        "title": "o título",
+        "task_list": "a lista",
+        "status": "a situação",
+        "priority": "a prioridade",
+        "start_date": "o início",
+        "due_date": "o vencimento",
+        "due_time": "o horário",
+        "notes": "as anotações",
+        "location": "o local",
+        "duration_minutes": "a duração",
+        "tags": "as etiquetas",
+    }
+
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="changes")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(default=timezone.now)
+    field = models.CharField(max_length=40)
+    before = models.TextField(blank=True)
+    after = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def description(self):
+        if self.field == "assignees":
+            before, after = (
+                set(filter(None, names.split(", ")))
+                for names in (self.before, self.after)
+            )
+            parts = [
+                *(f"pôs {name} como responsável" for name in sorted(after - before)),
+                *(f"tirou {name} dos responsáveis" for name in sorted(before - after)),
+            ]
+            return " e ".join(parts)
+        name = self.FIELD_NAMES[self.field]
+        if not self.before:
+            return f"definiu {name} como “{self.after}”"
+        if not self.after:
+            return f"tirou {name} “{self.before}”"
+        return f"mudou {name} de “{self.before}” para “{self.after}”"
+
+
+class Comment(models.Model):
+    task = models.ForeignKey(Task, on_delete=models.CASCADE, related_name="comments")
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    created_at = models.DateTimeField(default=timezone.now)
+    text = models.TextField(max_length=2000)
+
+    class Meta:
+        ordering = ["created_at", "id"]
 
 
 class Step(models.Model):
@@ -182,6 +363,109 @@ class Step(models.Model):
 
     class Meta:
         ordering = ["id"]
+
+
+def invitation_token():
+    return secrets.token_urlsafe(24)
+
+
+class Invitation(models.Model):
+    VALID_FOR = timedelta(days=7)
+
+    space = models.ForeignKey(
+        Space, on_delete=models.CASCADE, related_name="invitations"
+    )
+    token = models.CharField(max_length=40, unique=True, default=invitation_token)
+    role = models.CharField(max_length=10, choices=Membership.Role.choices)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    used_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    canceled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def problem_for(self, user):
+        if self.canceled_at:
+            return "Este convite foi cancelado. Peça um novo a quem convidou."
+        if self.used_by_id:
+            return "Este convite já foi usado. Peça um novo a quem convidou."
+        if self.expires_at <= timezone.now():
+            return "Este convite venceu. Peça um novo a quem convidou."
+        if self.space.memberships.filter(user=user).exists():
+            return "Você já participa deste espaço."
+        return None
+
+    @transaction.atomic
+    def accept(self, user):
+        locked = Invitation.objects.select_for_update().get(pk=self.pk)
+        problem = locked.problem_for(user)
+        if problem:
+            raise ValidationError(problem)
+        self.used_by = locked.used_by = user
+        locked.save(update_fields=["used_by"])
+        Membership.objects.create(space=self.space, user=user, role=self.role)
+        self.space.events.create(
+            author=user, kind=SpaceEvent.Kind.JOINED, role=self.role
+        )
+
+    def cancel(self, author):
+        self.canceled_at = timezone.now()
+        self.save(update_fields=["canceled_at"])
+        self.space.events.create(
+            author=author, kind=SpaceEvent.Kind.INVITE_CANCELED, role=self.role
+        )
+
+
+class SpaceEvent(models.Model):
+    class Kind(models.TextChoices):
+        CREATED = "created"
+        INVITE_CREATED = "invite_created"
+        INVITE_CANCELED = "invite_canceled"
+        JOINED = "joined"
+        ROLE_CHANGED = "role_changed"
+        REMOVED = "removed"
+        LEFT = "left"
+
+    space = models.ForeignKey(Space, on_delete=models.CASCADE, related_name="events")
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    created_at = models.DateTimeField(default=timezone.now)
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    subject = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="+",
+    )
+    role = models.CharField(max_length=10, choices=Membership.Role.choices, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def description(self):
+        role = self.get_role_display()
+        subject = self.subject and self.subject.get_username()
+        return {
+            self.Kind.CREATED: "criou o espaço",
+            self.Kind.INVITE_CREATED: f"gerou um convite de {role}",
+            self.Kind.INVITE_CANCELED: f"cancelou um convite de {role}",
+            self.Kind.JOINED: f"entrou como {role} por um convite",
+            self.Kind.ROLE_CHANGED: f"mudou o papel de {subject} para {role}",
+            self.Kind.REMOVED: f"removeu {subject} do espaço",
+            self.Kind.LEFT: "saiu do espaço",
+        }[self.kind]
 
 
 class Preferences(models.Model):
@@ -195,3 +479,6 @@ class Preferences(models.Model):
     completions = models.JSONField(default=list, blank=True)
     menu_collapsed = models.BooleanField(default=False)
     shortcuts = models.JSONField(default=list, blank=True)
+    active_space = models.ForeignKey(
+        Space, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )

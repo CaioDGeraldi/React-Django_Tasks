@@ -18,7 +18,8 @@ const fieldIds: Record<string, string> = {
 };
 
 export default function Register() {
-  const { errors } = usePage<SharedProps>().props;
+  const { errors, next } = usePage<SharedProps & { next: string | null }>()
+    .props;
   const [values, setValues] = useState({
     username: "",
     password1: "",
@@ -44,7 +45,9 @@ export default function Register() {
         onSubmit={(event) => {
           event.preventDefault();
           setSending(true);
-          post("/criar-conta", values).catch(() => setSending(false));
+          post("/criar-conta", { ...values, next }).catch(() =>
+            setSending(false),
+          );
         }}
       >
         <ErrorSummary
@@ -79,7 +82,12 @@ export default function Register() {
         />
       </Form>
       <p>
-        Já tem conta? <Link href="/entrar">Entrar</Link>
+        Já tem conta?{" "}
+        <Link
+          href={next ? `/entrar?next=${encodeURIComponent(next)}` : "/entrar"}
+        >
+          Entrar
+        </Link>
       </p>
     </StandalonePage>
   );

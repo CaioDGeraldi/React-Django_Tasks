@@ -64,4 +64,47 @@ urlpatterns = [
     path("listas/<int:list_id>", views.list_view, name="list"),
     path("listas/<int:list_id>/salvar", views.update_list, name="update_list"),
     path("listas/<int:list_id>/excluir", views.delete_list, name="delete_list"),
+    path("espacos/ativo", views.switch_space, name="switch_space"),
+    path("espacos/criar", views.create_space, name="create_space"),
+    path("espacos/<int:space_id>/salvar", views.rename_space, name="rename_space"),
+    path("espacos/<int:space_id>/excluir", views.delete_space, name="delete_space"),
+    path("espacos/<int:space_id>/sair", views.leave_space, name="leave_space"),
+    path("espacos/<int:space_id>/equipe", views.team_view, name="team"),
+    path(
+        "espacos/<int:space_id>/equipe/<int:membership_id>",
+        views.member_view,
+        name="member",
+    ),
+    path(
+        "espacos/<int:space_id>/convites/criar",
+        views.create_invitation,
+        name="create_invitation",
+    ),
+    path(
+        "espacos/<int:space_id>/convites/cancelar",
+        views.cancel_invitations,
+        name="cancel_invitations",
+    ),
+    path("membros/<int:membership_id>/papel", views.change_role, name="change_role"),
+    path(
+        "membros/<int:membership_id>/remover",
+        views.remove_member,
+        name="remove_member",
+    ),
+    path("convites/<str:token>", views.invitation_view, name="invitation"),
+    path(
+        "convites/<str:token>/aceitar",
+        views.accept_invitation,
+        name="accept_invitation",
+    ),
+    path(
+        "tarefas/<int:task_id>/comentarios",
+        views.create_comment,
+        name="create_comment",
+    ),
+    path(
+        "comentarios/<int:comment_id>/excluir",
+        views.delete_comment,
+        name="delete_comment",
+    ),
 ]

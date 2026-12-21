@@ -1,5 +1,6 @@
 import {
   Shell,
+  TextField,
   Toast,
   type LinkComponent,
   type NavigationItem,
@@ -8,6 +9,7 @@ import {
 } from "@caiodgeraldi/goose";
 import { Link, router, usePage } from "@inertiajs/react";
 import { useEffect, useState, type ReactNode } from "react";
+import { FormModal, useErrors, useFormValues } from "./FormModal";
 import { post } from "./post";
 import type { SharedProps } from "./types";
 
@@ -56,6 +58,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const page = usePage<SharedProps>();
   const { spaces, preferences, user } = page.props;
   const [toast, setToast] = useState<ToastMessage>();
+  const [creatingSpace, setCreatingSpace] = useState(false);
   const [shortcutHrefs, setShortcutHrefs] = useState(
     preferences.shortcuts.length
       ? preferences.shortcuts
@@ -71,19 +74,33 @@ export function AppLayout({ children }: { children: ReactNode }) {
       setToast({ message: flashMessages[flashMessages.length - 1].message });
   }, [flashMessages]);
 
+  function closeMobileMenuThenCreateSpace() {
+    document.querySelector("dialog:modal")?.dispatchEvent(new Event("cancel"));
+    setCreatingSpace(true);
+  }
+
   const space = spaces.find(({ active }) => active) ?? spaces[0];
   const parameters: NavigationItem = {
     label: "Parâmetros",
     href: `/espacos/${space.id}/parametros`,
     icon: "preferences",
   };
+  const team: NavigationItem = {
+    label: "Equipe",
+    href: `/espacos/${space.id}/equipe`,
+    icon: "people",
+  };
+  const management = [
+    ...(space.role === "reader" ? [] : [parameters]),
+    ...(space.personal ? [] : [team]),
+  ];
   const sections: NavigationSection[] = [
     { label: "Ferramentas", icon: "document", items: [tasks] },
-    ...(space.isOwner
-      ? [{ label: "Gestão", icon: "archive" as const, items: [parameters] }]
+    ...(management.length
+      ? [{ label: "Gestão", icon: "archive" as const, items: management }]
       : []),
   ];
-  const shortcutOptions = [home, tasks, ...(space.isOwner ? [parameters] : [])];
+  const shortcutOptions = [home, tasks, ...management];
 
   return (
     <>
@@ -92,11 +109,17 @@ export function AppLayout({ children }: { children: ReactNode }) {
         context={{
           label: "Espaço ativo",
           value: String(space.id),
-          options: spaces.map(({ id, name }) => ({
-            value: String(id),
-            label: name,
-          })),
-          onChange: () => {},
+          options: [
+            ...spaces.map(({ id, name }) => ({
+              value: String(id),
+              label: name,
+            })),
+            { value: "criar", label: "Criar espaço" },
+          ],
+          onChange: (value) =>
+            value === "criar"
+              ? closeMobileMenuThenCreateSpace()
+              : router.post("/espacos/ativo", { space: value }),
         }}
         home={home}
         sections={sections}
@@ -130,7 +153,50 @@ export function AppLayout({ children }: { children: ReactNode }) {
         {children}
       </Shell>
       <Toast toast={toast} onDismiss={() => setToast(undefined)} />
+      {creatingSpace && (
+        <SpaceModal
+          title="Criar espaço"
+          url="/espacos/criar"
+          name=""
+          onClose={() => setCreatingSpace(false)}
+        />
+      )}
     </>
+  );
+}
+
+export function SpaceModal({
+  title,
+  url,
+  name,
+  onClose,
+}: {
+  title: string;
+  url: string;
+  name: string;
+  onClose: () => void;
+}) {
+  const errors = useErrors();
+  const { values, changed, text } = useFormValues({ name });
+  return (
+    <FormModal
+      id="space-form"
+      title={title}
+      submitLabel={title}
+      url={url}
+      data={values}
+      changed={changed}
+      onClose={onClose}
+    >
+      <TextField
+        id="space-name"
+        label="Nome"
+        maxLength={80}
+        value={values.name}
+        onChange={text("name")}
+        error={errors.space_name}
+      />
+    </FormModal>
   );
 }
 

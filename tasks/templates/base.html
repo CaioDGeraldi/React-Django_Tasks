@@ -1,0 +1,13 @@
+{% load django_vite %}
+<!doctype html>
+<html lang="pt-BR"{% with preferences=request.user.preferences %}{% if preferences.theme == "light" or preferences.theme == "dark" %} data-theme="{{ preferences.theme }}"{% endif %} data-text-size="{{ preferences.text_size|default:'100' }}" data-color-vision="{{ preferences.color_vision|default:'default' }}"{% endwith %}>
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tarefas</title>
+    {% vite_asset "frontend/main.tsx" %}
+  </head>
+  <body>
+    {% block inertia %}{% endblock %}
+  </body>
+</html>

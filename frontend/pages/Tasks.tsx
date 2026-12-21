@@ -1,4 +1,6 @@
 import {
+  Banner,
+  Board,
   Card,
   DateField,
   EmptyState,
@@ -11,7 +13,7 @@ import {
   TextField,
   Tutorial,
 } from "@caiodgeraldi/goose";
-import { router, usePage } from "@inertiajs/react";
+import { Link, router, usePage } from "@inertiajs/react";
 import { useEffect, useState } from "react";
 import { withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
@@ -30,8 +32,12 @@ type Filters = Record<
   string
 >;
 
+type BoardColumnRow = { id: string; title: string; completes: boolean };
+
+type BoardCardRow = TaskRow & { statusId: string };
+
 type Props = SharedProps & {
-  view: "table" | "calendar";
+  view: "table" | "calendar" | "board";
   filters: Filters;
   lists: Option[];
   statuses: Option[];
@@ -47,6 +53,9 @@ type Props = SharedProps & {
     end: string | null;
     time: string;
   }[];
+  columns?: BoardColumnRow[];
+  cards?: BoardCardRow[];
+  canMoveColumns?: boolean;
 };
 
 const rowsPerPage = 10;
@@ -65,7 +74,7 @@ const tutorialSteps = [
   {
     target: "task-views",
     title: "Troque de aba",
-    text: "Veja as mesmas tarefas em tabela ou no calendário do mês.",
+    text: "Veja as mesmas tarefas em tabela, no calendário ou no quadro.",
   },
   {
     target: "task-results",
@@ -93,13 +102,18 @@ export default function Tasks() {
     tasks,
     month,
     events,
+    columns,
+    cards,
+    canMoveColumns,
   } = usePage<Props>().props;
   const [creating, setCreating] = useState(false);
   const [tutorialStep, setTutorialStep] = useState<number>();
   const [page, setPage] = useState(1);
   const calendar = view === "calendar";
+  const board = view === "board";
   const tableHref = address(filters);
   const calendarHref = address({ ...filters, visao: "calendario" });
+  const boardHref = address({ ...filters, visao: "quadro" });
 
   function filter(changes: Partial<Filters>) {
     setPage(1);
@@ -108,6 +122,7 @@ export default function Tasks() {
         ...filters,
         ...changes,
         ...(calendar ? { visao: "calendario", mes: month ?? "" } : {}),
+        ...(board ? { visao: "quadro" } : {}),
       }),
       {},
       { preserveState: true, preserveScroll: true, replace: true },
@@ -137,8 +152,9 @@ export default function Tasks() {
           tabs={[
             { label: "Tabela", href: tableHref },
             { label: "Calendário", href: calendarHref },
+            { label: "Quadro", href: boardHref },
           ]}
-          current={calendar ? calendarHref : tableHref}
+          current={calendar ? calendarHref : board ? boardHref : tableHref}
         />
       </div>
       <Card>
@@ -147,7 +163,7 @@ export default function Tasks() {
             <Filters
               filters={filters}
               lists={lists}
-              statuses={statuses}
+              statuses={board ? null : statuses}
               people={people}
               onChange={filter}
             />
@@ -156,6 +172,15 @@ export default function Tasks() {
         <div id="task-results">
           {calendar ? (
             <TaskCalendar month={month ?? ""} events={events ?? []} />
+          ) : board ? (
+            <TaskBoard
+              columns={columns ?? []}
+              cards={cards ?? []}
+              canEdit={canEdit}
+              canMoveColumns={canMoveColumns ?? false}
+              people={people}
+              completedHref={address({ ...filters, situacao: "concluidas" })}
+            />
           ) : (
             <TaskTable
               tasks={tasks ?? []}
@@ -203,7 +228,7 @@ function Filters({
 }: {
   filters: Filters;
   lists: Option[];
-  statuses: Option[];
+  statuses: Option[] | null;
   people: Option[] | null;
   onChange: (changes: Partial<Filters>) => void;
 }) {
@@ -216,9 +241,14 @@ function Filters({
   const select =
     (field: keyof Filters) => (event: { target: { value: string } }) =>
       onChange({ [field]: event.target.value });
-  const active = (
-    ["lista", "situacao", "prioridade", "vencimento", "responsavel"] as const
-  )
+  const shownFilters = [
+    "lista",
+    ...(statuses ? (["situacao"] as const) : []),
+    "prioridade",
+    "vencimento",
+    "responsavel",
+  ] as const;
+  const active = shownFilters
     .map((field) => filters[field])
     .filter(Boolean).length;
 
@@ -229,13 +259,7 @@ function Filters({
       onQueryChange={setQuery}
       activeFilters={active}
       onClearFilters={() =>
-        onChange({
-          lista: "",
-          situacao: "",
-          prioridade: "",
-          vencimento: "",
-          responsavel: "",
-        })
+        onChange(Object.fromEntries(shownFilters.map((field) => [field, ""])))
       }
     >
       <SelectField
@@ -247,19 +271,21 @@ function Filters({
         onChange={select("lista")}
         options={lists}
       />
-      <SelectField
-        id="filter-status"
-        label="Situação"
-        width="half"
-        value={filters.situacao}
-        onChange={select("situacao")}
-        options={[
-          { value: "", label: "Pendentes" },
-          { value: "concluidas", label: "Concluídas" },
-          { value: "todas", label: "Todas" },
-          ...statuses,
-        ]}
-      />
+      {statuses && (
+        <SelectField
+          id="filter-status"
+          label="Situação"
+          width="half"
+          value={filters.situacao}
+          onChange={select("situacao")}
+          options={[
+            { value: "", label: "Pendentes" },
+            { value: "concluidas", label: "Concluídas" },
+            { value: "todas", label: "Todas" },
+            ...statuses,
+          ]}
+        />
+      )}
       <SelectField
         id="filter-priority"
         label="Prioridade"
@@ -464,6 +490,114 @@ function MoveModal({
         error={errors.move_status}
       />
     </FormModal>
+  );
+}
+
+function TaskBoard({
+  columns,
+  cards,
+  canEdit,
+  canMoveColumns,
+  people,
+  completedHref,
+}: {
+  columns: BoardColumnRow[];
+  cards: BoardCardRow[];
+  canEdit: boolean;
+  canMoveColumns: boolean;
+  people: Option[] | null;
+  completedHref: string;
+}) {
+  const [refusal, setRefusal] = useState<string>();
+
+  function send(
+    url: string,
+    data: { status?: string; after: string },
+    failure: string,
+  ) {
+    const fail = () => {
+      setRefusal(failure);
+      return false;
+    };
+    setRefusal(undefined);
+    router.post(url, data, {
+      preserveState: true,
+      preserveScroll: true,
+      onSuccess: (page) => {
+        if (Object.keys(page.props.errors ?? {}).length) fail();
+      },
+      onHttpException: fail,
+      onNetworkError: fail,
+    });
+  }
+
+  function moveCard(cardId: string, columnId: string, index: number) {
+    const others = cards.filter(
+      (card) => card.statusId === columnId && String(card.id) !== cardId,
+    );
+    send(
+      `/tarefas/${cardId}/quadro`,
+      { status: columnId, after: index ? String(others[index - 1].id) : "" },
+      "A tarefa não foi movida.",
+    );
+  }
+
+  function moveColumn(columnId: string, index: number) {
+    const others = columns.filter(({ id }) => id !== columnId);
+    send(
+      `/situacoes/${columnId}/mover`,
+      { after: index ? others[index - 1].id : "" },
+      "A coluna não foi movida.",
+    );
+  }
+
+  return (
+    <div className="stack">
+      {refusal && (
+        <Banner
+          tone="danger"
+          title={refusal}
+          onDismiss={() => setRefusal(undefined)}
+        />
+      )}
+      <Board
+        label="Tarefas por situação"
+        headingLevel={2}
+        columns={columns.map(({ id, title }) => ({ id, title }))}
+        cards={cards.map((card) => ({
+          id: String(card.id),
+          columnId: card.statusId,
+          title: card.title,
+          link: visit(`/tarefas/${card.id}`),
+          content: (
+            <span className="row-name">
+              <ListName name={card.listName} color={card.listColor} />
+              <span className="due">
+                {card.overdue && (
+                  <span className="task-overdue">Atrasada</span>
+                )}
+                {dueText(card.dueDate, card.dueTime)}
+              </span>
+              {card.priority !== "none" && (
+                <span>
+                  Prioridade {priorityNames[card.priority].toLowerCase()}
+                </span>
+              )}
+              {people && <span>{card.assignees || "Sem responsáveis"}</span>}
+            </span>
+          ),
+        }))}
+        readOnly={!canEdit}
+        onMove={canEdit ? moveCard : undefined}
+        onMoveColumn={canEdit && canMoveColumns ? moveColumn : undefined}
+      />
+      {columns.some(({ completes }) => completes) && (
+        <p className="row-support">
+          Concluídas há mais tempo estão na{" "}
+          <Link href={completedHref}>Tabela</Link>.
+        </p>
+      )}
+    </div>
   );
 }
 

@@ -1,11 +1,15 @@
 from datetime import date, timedelta
+from importlib import import_module
 
+from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
 from .models import Comment, Invitation, Membership, Preferences, Space, Status, Task
+
+board_migration = import_module("tasks.migrations.0004_task_board")
 
 INERTIA = {"X-Inertia": "true", "X-Inertia-Version": "1.0"}
 
@@ -967,3 +971,284 @@ class TeamRuleTests(TeamTestCase):
         self.assertFalse(Invitation.objects.exists())
         self.assertTrue(Task.objects.filter(pk=mine.pk).exists())
         self.assertEqual(self.space.lists.count(), 2)
+
+
+class BoardTestCase(TeamTestCase):
+    def setUp(self):
+        super().setUp()
+        self.todo = self.team.first_status(completes=False)
+        self.doing = self.team.statuses.create(name="Fazendo", position=2)
+        self.team.statuses.filter(completes=True).update(position=3)
+        self.done = self.team.first_status(completes=True)
+        self.areia = self.add_task("Comprar areia", task_list=self.obra)
+        self.tijolo = self.add_task("Comprar tijolo", task_list=self.obra)
+
+    def board(self, query=""):
+        return self.props(f"/tarefas?visao=quadro{query}")
+
+    def column(self, status, query=""):
+        return [
+            card["title"]
+            for card in self.board(query)["cards"]
+            if card["statusId"] == str(status.id)
+        ]
+
+    def move(self, task, status, after=None):
+        return self.post_json(
+            f"/tarefas/{task.id}/quadro",
+            {"status": status.id, "after": after and after.id},
+        )
+
+    def move_column(self, status, after=None):
+        return self.post_json(
+            f"/situacoes/{status.id}/mover", {"after": after and after.id}
+        )
+
+    def status_names(self):
+        return list(self.team.statuses.values_list("name", flat=True))
+
+
+class BoardPermissionTests(BoardTestCase):
+    def test_every_role_sees_the_board(self):
+        for person in self.everyone():
+            self.as_person(person)
+            self.assertEqual(
+                self.column(self.todo),
+                ["Comprar cimento", "Comprar areia", "Comprar tijolo"],
+            )
+
+    def test_owner_and_member_move_cards_between_and_within_columns_and_the_reader_does_not(
+        self,
+    ):
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            self.assert_status(self.move(self.tijolo, self.todo), allowed)
+            self.assert_status(self.move(self.areia, self.doing), allowed)
+            self.assertEqual(
+                self.column(self.todo),
+                ["Comprar tijolo", "Comprar cimento"]
+                if allowed
+                else ["Comprar cimento", "Comprar areia", "Comprar tijolo"],
+            )
+            self.assertEqual(
+                self.column(self.doing), ["Comprar areia"] if allowed else []
+            )
+            for position, task in enumerate([self.task, self.areia, self.tijolo], 1):
+                Task.objects.filter(pk=task.pk).update(
+                    status=self.todo, board_position=position
+                )
+
+    def test_only_the_owner_moves_columns(self):
+        for person, allowed in self.by_role(True, False, False):
+            self.as_person(person)
+            self.assertEqual(self.board()["canMoveColumns"], allowed)
+            self.assert_status(self.move_column(self.done), allowed)
+            self.assertEqual(
+                self.status_names(),
+                ["Feito", "A fazer", "Fazendo"]
+                if allowed
+                else ["A fazer", "Fazendo", "Feito"],
+            )
+            self.done.place_after(self.doing)
+
+
+class BoardRuleTests(BoardTestCase):
+    def test_moving_to_a_column_gives_the_task_exactly_that_status(self):
+        self.move(self.areia, self.doing)
+        self.areia.refresh_from_db()
+        self.assertEqual(self.areia.status, self.doing)
+
+    def test_moving_to_a_completing_column_completes_the_task_and_to_a_non_completing_one_reopens_it(
+        self,
+    ):
+        self.move(self.areia, self.done)
+        self.areia.refresh_from_db()
+        self.assertTrue(self.areia.done)
+        self.move(self.areia, self.doing)
+        self.areia.refresh_from_db()
+        self.assertFalse(self.areia.done)
+
+    def test_moving_between_columns_records_the_status_change_in_the_history(self):
+        self.move(self.areia, self.doing)
+        change = self.areia.changes.get()
+        self.assertEqual(
+            (change.author, change.field, change.before, change.after),
+            (self.owner, "status", "A fazer", "Fazendo"),
+        )
+
+    def test_moving_within_the_column_records_nothing_in_the_history(self):
+        self.move(self.tijolo, self.todo)
+        self.assertEqual(self.column(self.todo)[0], "Comprar tijolo")
+        self.assertFalse(self.tijolo.changes.exists())
+
+    def test_the_order_in_the_column_is_the_one_left_after_reloading_and_the_same_for_another_person(
+        self,
+    ):
+        self.move(self.tijolo, self.todo)
+        self.move(self.task, self.todo, after=self.areia)
+        order = ["Comprar tijolo", "Comprar areia", "Comprar cimento"]
+        self.assertEqual(self.column(self.todo), order)
+        self.as_person(self.member)
+        self.assertEqual(self.column(self.todo), order)
+
+    def test_with_a_filter_on_the_moved_card_goes_right_after_the_one_shown_above_it_and_the_hidden_ones_keep_their_places(
+        self,
+    ):
+        prego = self.add_task("Comprar prego", task_list=self.obra)
+        brita = self.add_task("Pedir brita", task_list=self.obra)
+        cal = self.add_task("Pedir cal", task_list=self.obra)
+        self.move(brita, self.todo, after=self.task)
+        self.move(cal, self.todo, after=self.areia)
+        self.assertEqual(
+            self.column(self.todo),
+            [
+                "Comprar cimento",
+                "Pedir brita",
+                "Comprar areia",
+                "Pedir cal",
+                "Comprar tijolo",
+                "Comprar prego",
+            ],
+        )
+        self.assertEqual(
+            self.column(self.todo, "&busca=comprar"),
+            ["Comprar cimento", "Comprar areia", "Comprar tijolo", "Comprar prego"],
+        )
+        self.move(prego, self.todo, after=self.task)
+        self.assertEqual(
+            self.column(self.todo),
+            [
+                "Comprar cimento",
+                "Comprar prego",
+                "Pedir brita",
+                "Comprar areia",
+                "Pedir cal",
+                "Comprar tijolo",
+            ],
+        )
+
+    def test_a_new_task_enters_at_the_end_of_the_column(self):
+        self.move(self.tijolo, self.todo)
+        self.post_json("/tarefas/criar", {"title": "Comprar telha"})
+        self.assertEqual(
+            self.column(self.todo),
+            ["Comprar tijolo", "Comprar cimento", "Comprar areia", "Comprar telha"],
+        )
+
+    def test_a_task_completed_outside_the_board_goes_to_the_end_of_the_completing_column(
+        self,
+    ):
+        self.move(self.areia, self.done)
+        self.post_json(f"/tarefas/{self.task.id}/concluir")
+        self.post_json("/tarefas/concluir", {"ids": [self.tijolo.id]})
+        self.assertEqual(
+            self.column(self.done),
+            ["Comprar areia", "Comprar cimento", "Comprar tijolo"],
+        )
+
+    def test_the_completing_column_shows_only_the_tasks_completed_in_the_last_14_days(
+        self,
+    ):
+        self.move(self.areia, self.done)
+        self.move(self.tijolo, self.done)
+        Task.objects.filter(pk=self.tijolo.pk).update(
+            completed_at=timezone.now() - timedelta(days=14, minutes=1)
+        )
+        Task.objects.filter(pk=self.areia.pk).update(
+            completed_at=timezone.now() - timedelta(days=13, hours=23)
+        )
+        self.assertEqual(self.column(self.done), ["Comprar areia"])
+        self.assertIn("Comprar tijolo", self.titles("/tarefas?situacao=concluidas"))
+
+    def test_reopening_the_task_erases_the_completion_date(self):
+        self.post_json(f"/tarefas/{self.task.id}/concluir")
+        self.task.refresh_from_db()
+        self.assertIsNotNone(self.task.completed_at)
+        self.post_json(f"/tarefas/{self.task.id}/reabrir")
+        self.task.refresh_from_db()
+        self.assertIsNone(self.task.completed_at)
+
+    def test_the_tasks_already_completed_get_the_date_of_the_last_status_change_in_the_history_or_the_migration_moment(
+        self,
+    ):
+        changed = self.add_task("Comprar cal", task_list=self.obra, done=True)
+        never_changed = self.add_task("Comprar brita", task_list=self.obra, done=True)
+        for days_ago in (30, 20):
+            changed.changes.create(
+                author=self.owner,
+                field="status",
+                before="A fazer",
+                after="Feito",
+                created_at=timezone.now() - timedelta(days=days_ago),
+            )
+        Task.objects.filter(pk__in=[changed.pk, never_changed.pk]).update(
+            completed_at=None
+        )
+        moment = timezone.now()
+        board_migration.place_existing_tasks(django_apps, None)
+        changed.refresh_from_db()
+        never_changed.refresh_from_db()
+        self.assertEqual(changed.completed_at, changed.changes.first().created_at)
+        self.assertGreaterEqual(never_changed.completed_at, moment)
+
+    def test_marking_a_status_as_completing_puts_its_tasks_in_the_completing_column_and_unmarking_erases_the_date(
+        self,
+    ):
+        self.move(self.areia, self.doing)
+
+        def save_doing(completes):
+            self.post_json(
+                f"/situacoes/{self.doing.id}/salvar",
+                {"name": "Fazendo", "completes": completes, "after": self.todo.id},
+            )
+
+        save_doing(True)
+        self.assertEqual(self.column(self.doing), ["Comprar areia"])
+        save_doing(False)
+        self.areia.refresh_from_db()
+        self.assertIsNone(self.areia.completed_at)
+
+    def test_moving_the_column_changes_the_order_of_the_statuses_in_the_parameters(
+        self,
+    ):
+        self.move_column(self.done, after=self.todo)
+        statuses = self.props(f"/espacos/{self.team.id}/parametros/situacoes")
+        self.assertEqual(
+            [s["name"] for s in statuses["statuses"]], ["A fazer", "Feito", "Fazendo"]
+        )
+        self.assertEqual(
+            [c["title"] for c in self.board()["columns"]],
+            ["A fazer", "Feito", "Fazendo"],
+        )
+
+    def test_the_board_filters_work_as_in_the_table_and_ignore_the_status_filter(
+        self,
+    ):
+        self.areia.priority = Task.Priority.HIGH
+        self.areia.save()
+        self.move(self.tijolo, self.done)
+        self.assertEqual(self.column(self.todo, "&prioridade=alta"), ["Comprar areia"])
+        self.assertEqual(self.column(self.todo, "&busca=tijolo"), [])
+        self.assertEqual(
+            self.column(self.done, "&busca=tijolo&situacao=" + str(self.todo.id)),
+            ["Comprar tijolo"],
+        )
+
+    def test_the_board_shows_no_task_from_another_space(self):
+        self.add_task("Fica no pessoal")
+        titles = [card["title"] for card in self.board()["cards"]]
+        self.assertNotIn("Fica no pessoal", titles)
+        self.assertEqual(len(titles), 3)
+
+    def test_a_refused_move_leaves_the_card_and_the_column_in_place(self):
+        other = self.create_person("eva").spaces.get().statuses.first()
+        self.move(self.areia, other)
+        self.assertEqual(self.session_errors(), {"board": "A tarefa não foi movida."})
+        self.move(self.areia, self.todo, after=self.areia)
+        self.move_column(self.done, after=other)
+        self.assertEqual(self.session_errors(), {"board": "A coluna não foi movida."})
+        self.assertEqual(
+            self.column(self.todo),
+            ["Comprar cimento", "Comprar areia", "Comprar tijolo"],
+        )
+        self.assertEqual(self.status_names(), ["A fazer", "Fazendo", "Feito"])

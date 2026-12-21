@@ -1,7 +1,7 @@
 import calendar
 import json
 import unicodedata
-from datetime import date, time
+from datetime import date, time, timedelta
 
 from django.contrib import messages
 from django.contrib.auth import login, logout
@@ -42,6 +42,8 @@ PRIORITY_FILTERS = {
 FILTER_KEYS = ["busca", "lista", "situacao", "prioridade", "vencimento", "responsavel"]
 
 OWNER = [Membership.Role.OWNER]
+
+BOARD_DONE_DAYS = 14
 
 
 def payload(request):
@@ -250,6 +252,19 @@ def filtered_tasks(space, filters, today):
     return list(tasks)
 
 
+def board_cards(tasks, today):
+    done_since = timezone.now() - timedelta(days=BOARD_DONE_DAYS)
+    shown = [
+        task
+        for task in tasks
+        if not task.done or (task.completed_at and task.completed_at >= done_since)
+    ]
+    shown.sort(key=lambda task: (task.board_position, task.id))
+    return [
+        task_row(task, today) | {"statusId": str(task.status_id)} for task in shown
+    ]
+
+
 def calendar_events(tasks, month_start):
     month_end = month_start.replace(
         day=calendar.monthrange(month_start.year, month_start.month)[1]
@@ -349,7 +364,9 @@ def tasks_view(request):
     space = active_space(request.user)
     today = timezone.localdate()
     filters = {key: request.GET.get(key, "").strip() for key in FILTER_KEYS}
-    tasks = filtered_tasks(space, filters, today)
+    board = request.GET.get("visao") == "quadro"
+    shown_filters = filters | {"situacao": "todas"} if board else filters
+    tasks = filtered_tasks(space, shown_filters, today)
     props = {
         "filters": filters,
         "lists": list_options(space),
@@ -358,7 +375,17 @@ def tasks_view(request):
         "canEdit": space.can_edit(request.user),
         "people": None if space.personal else people_options(space),
     }
-    if request.GET.get("visao") == "calendario":
+    if board:
+        props |= {
+            "view": "board",
+            "canMoveColumns": space.is_owner(request.user),
+            "columns": [
+                {"id": str(s.id), "title": s.name, "completes": s.completes}
+                for s in space.statuses.all()
+            ],
+            "cards": board_cards(tasks, today),
+        }
+    elif request.GET.get("visao") == "calendario":
         try:
             month_start = date.fromisoformat(request.GET.get("mes", "") + "-01")
         except ValueError:
@@ -386,6 +413,21 @@ def create_task(request):
     form.save()
     complete_guidance(request.user, "task-created")
     messages.success(request, "Tarefa criada")
+    return back(request)
+
+
+@require_POST
+def move_on_board(request, task_id):
+    task = editable_task(request.user, task_id)
+    data = payload(request)
+    status_id, after_id = (str(data.get(key) or "") for key in ("status", "after"))
+    status = status_id.isdigit() and task.space.statuses.filter(pk=status_id).first()
+    after = after_id.isdigit() and status and (
+        status.tasks.exclude(pk=task.pk).filter(pk=after_id).first()
+    )
+    if not status or (after_id and not after):
+        return back(request, {"board": "A tarefa não foi movida."})
+    task.place_on_board(request.user, status, after or None)
     return back(request)
 
 
@@ -760,10 +802,26 @@ def update_status(request, status_id):
             },
         )
     with transaction.atomic():
+        if completes != status.completes:
+            status.tasks.update(completed_at=timezone.now() if completes else None)
         status.name, status.completes = name, completes
         status.save()
         status.place_after(previous)
     messages.success(request, "Situação salva")
+    return back(request)
+
+
+@require_POST
+def move_status(request, status_id):
+    status = owned_status(request.user, status_id)
+    after = str(payload(request).get("after") or "")
+    previous = None
+    if after:
+        others = status.space.statuses.exclude(pk=status.pk)
+        previous = after.isdigit() and others.filter(pk=after).first()
+        if not previous:
+            return back(request, {"board": "A coluna não foi movida."})
+    status.place_after(previous)
     return back(request)
 
 

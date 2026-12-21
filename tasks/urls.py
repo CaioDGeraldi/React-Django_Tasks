@@ -29,6 +29,7 @@ urlpatterns = [
         name="reopen_task",
     ),
     path("tarefas/<int:task_id>/excluir", views.delete_task, name="delete_task"),
+    path("tarefas/<int:task_id>/quadro", views.move_on_board, name="move_on_board"),
     path("tarefas/<int:task_id>/etapas", views.create_step, name="create_step"),
     path("etapas/<int:step_id>/salvar", views.update_step, name="update_step"),
     path("etapas/<int:step_id>/concluir", views.toggle_step, name="toggle_step"),
@@ -61,6 +62,7 @@ urlpatterns = [
     path(
         "situacoes/<int:status_id>/excluir", views.delete_status, name="delete_status"
     ),
+    path("situacoes/<int:status_id>/mover", views.move_status, name="move_status"),
     path("listas/<int:list_id>", views.list_view, name="list"),
     path("listas/<int:list_id>/salvar", views.update_list, name="update_list"),
     path("listas/<int:list_id>/excluir", views.delete_list, name="delete_list"),

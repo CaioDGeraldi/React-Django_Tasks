@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "@playwright/test";
 
 const axeSource = readFileSync(
   createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
@@ -50,7 +50,9 @@ async function watchCsp(page: Page) {
 async function signUp(page: Page) {
   people += 1;
   await page.goto("/criar-conta");
-  await page.getByLabel("Usuário").fill(`pessoa${people}${Date.now()}`);
+  await page
+    .getByLabel("Usuário")
+    .fill(`pessoa${String(people).padStart(3, "0")}${Date.now()}`);
   await page.getByRole("textbox", { name: "Senha" }).fill(password);
   await page.getByRole("button", { name: "Criar conta" }).click();
   await expect(
@@ -66,6 +68,52 @@ async function createTask(page: Page, title: string) {
   await modal.getByRole("button", { name: "Criar tarefa" }).click();
   await expect(modal).toBeHidden();
   await expect(page.getByRole("link", { name: title })).toBeVisible();
+}
+
+async function createSpace(page: Page, name: string) {
+  await page.goto("/inicio");
+  await page.getByRole("button", { name: /^Espaço ativo/ }).click();
+  await page.getByRole("button", { name: "Criar espaço" }).click();
+  const modal = page.getByRole("dialog", { name: "Criar espaço" });
+  await modal.getByLabel("Nome").fill(name);
+  await modal.getByRole("button", { name: "Criar espaço" }).click();
+  await expect(modal).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: /^Espaço ativo/ }),
+  ).toContainText(name);
+}
+
+async function teamUrl(page: Page) {
+  await page.goto("/inicio");
+  return (await page
+    .getByRole("link", { name: "Equipe" })
+    .first()
+    .getAttribute("href")) as string;
+}
+
+async function invite(page: Page, role: "Dono" | "Membro" | "Leitor") {
+  await page.goto(await teamUrl(page));
+  await page.getByRole("button", { name: "Convidar pessoa" }).click();
+  const modal = page.getByRole("dialog", { name: "Convidar pessoa" });
+  await modal.getByRole("radio", { name: role }).check();
+  await modal.getByRole("button", { name: "Gerar convite" }).click();
+  await expect(modal).toBeHidden();
+  const linkModal = page.getByRole("dialog", { name: "Link do convite" });
+  const link = await linkModal.getByLabel("Link").inputValue();
+  await page.keyboard.press("Escape");
+  await expect(linkModal).toBeHidden();
+  return link;
+}
+
+async function joinAs(browser: Browser, link: string) {
+  const page = await (await browser.newContext()).newPage();
+  await signUp(page);
+  await page.goto(link);
+  await page.getByRole("button", { name: "Entrar no espaço" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Início" }),
+  ).toBeVisible();
+  return page;
 }
 
 async function parametersUrl(page: Page) {
@@ -100,7 +148,11 @@ async function axeViolations(page: Page) {
   });
 }
 
-test("as páginas passam no axe, em claro e escuro", async ({ page }) => {
+test("as páginas passam no axe, em claro e escuro", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
   await signUp(page);
   await createTask(page, "Trocar o filtro de água");
   await page.getByRole("link", { name: "Trocar o filtro de água" }).click();
@@ -131,6 +183,29 @@ test("as páginas passam no axe, em claro e escuro", async ({ page }) => {
     `${parameters}/campos`,
     "/aparencia",
   ];
+  await createSpace(page, "Reforma");
+  const link = await invite(page, "Membro");
+  const guest = await joinAs(browser, link);
+  await guest.close();
+  await createTask(page, "Comprar a tinta");
+  await page.getByRole("link", { name: "Comprar a tinta" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Comprar a tinta" }),
+  ).toBeVisible();
+  const teamTaskUrl = new URL(page.url()).pathname;
+  await page.getByRole("button", { name: "Comentar" }).click();
+  const comment = page.getByRole("dialog", { name: "Comentar" });
+  await comment.getByLabel("Comentário").fill("Vou na loja amanhã");
+  await comment.getByRole("button", { name: "Enviar comentário" }).click();
+  await expect(comment).toBeHidden();
+  const team = await teamUrl(page);
+  const pendingLink = await invite(page, "Leitor");
+  await page.goto(team);
+  const memberUrl = await page
+    .getByRole("link", { name: /^pessoa/ })
+    .last()
+    .getAttribute("href");
+  pages.push(teamTaskUrl, team, `${memberUrl}`, new URL(pendingLink).pathname);
   const found: string[] = [];
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -153,6 +228,35 @@ test("as páginas passam no axe, em claro e escuro", async ({ page }) => {
     found.push(
       ...(await axeViolations(page)).map(
         (violation) => `${colorScheme} modal ${violation}`,
+      ),
+    );
+    await page.goto(team);
+    await page.getByRole("button", { name: "Convidar pessoa" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Convidar pessoa" }),
+    ).toBeVisible();
+    found.push(
+      ...(await axeViolations(page)).map(
+        (violation) => `${colorScheme} convite ${violation}`,
+      ),
+    );
+    await page.getByRole("button", { name: "Gerar convite" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Link do convite" }),
+    ).toBeVisible();
+    found.push(
+      ...(await axeViolations(page)).map(
+        (violation) => `${colorScheme} link do convite ${violation}`,
+      ),
+    );
+    await page.goto(teamTaskUrl);
+    await page.getByRole("button", { name: "Editar detalhes" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Editar detalhes" }),
+    ).toBeVisible();
+    found.push(
+      ...(await axeViolations(page)).map(
+        (violation) => `${colorScheme} responsáveis ${violation}`,
       ),
     );
   }
@@ -188,7 +292,7 @@ test("a CSP não registra violação no percurso completo", async ({ page }) => 
   await more.getByLabel("Etiquetas").fill("bebidas, Água");
   await more.getByRole("button", { name: "Salvar campos" }).click();
   await expect(more).toBeHidden();
-  await expect(page.getByText("bebidas, Água")).toBeVisible();
+  await expect(page.getByText("bebidas, Água", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Adicionar etapa" }).click();
   const step = page.getByRole("dialog", { name: "Adicionar etapa" });
   await step.getByLabel("Etapa").fill("Ver a marca");
@@ -383,7 +487,233 @@ test("links soltos, como Ver todas, não têm sublinhado em repouso", async ({
   page,
 }) => {
   await signUp(page);
+  await expect(page.getByRole("link", { name: /Ver todas/ }).first()).toHaveCSS(
+    "text-decoration-line",
+    "none",
+  );
+});
+
+test("a CSP não registra violação no percurso do espaço de equipe", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  const violations = await watchCsp(page);
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  const guest = await joinAs(browser, await invite(page, "Membro"));
+  const guestViolations = await watchCsp(guest);
+  await guest.goto("/inicio");
+  await createTask(page, "Medir as janelas");
+  await page.getByRole("link", { name: "Medir as janelas" }).click();
+  await page.getByRole("button", { name: "Editar detalhes" }).click();
+  const details = page.getByRole("dialog", { name: "Editar detalhes" });
+  await details.getByRole("checkbox").last().check();
+  await details.getByRole("button", { name: "Salvar detalhes" }).click();
+  await expect(details).toBeHidden();
+  await expect(page.getByText("pôs pessoa")).toBeVisible();
+  await page.getByRole("button", { name: "Comentar" }).click();
+  const comment = page.getByRole("dialog", { name: "Comentar" });
+  await comment.getByLabel("Comentário").fill("Trena na gaveta");
+  await comment.getByRole("button", { name: "Enviar comentário" }).click();
+  await expect(page.getByText("Trena na gaveta")).toBeVisible();
+  await page.getByRole("button", { name: /^Excluir comentário/ }).click();
+  await page
+    .getByRole("alertdialog", { name: "Excluir comentário?" })
+    .getByRole("button", { name: "Excluir comentário" })
+    .click();
+  await expect(page.getByText("Trena na gaveta")).toHaveCount(0);
+
+  await guest.goto("/inicio");
   await expect(
-    page.getByRole("link", { name: /Ver todas/ }).first(),
-  ).toHaveCSS("text-decoration-line", "none");
+    guest.getByRole("heading", { name: "Atribuídas a mim" }),
+  ).toBeVisible();
+  await expect(
+    guest.getByRole("link", { name: "Medir as janelas" }),
+  ).toHaveCount(1);
+
+  await page.goto(await teamUrl(page));
+  await page
+    .getByRole("link", { name: /^pessoa/ })
+    .last()
+    .click();
+  await page.getByRole("button", { name: "Editar papel" }).click();
+  const role = page.getByRole("dialog", { name: "Editar papel" });
+  await role.getByRole("radio", { name: "Leitor" }).check();
+  await role.getByRole("button", { name: "Salvar papel" }).click();
+  await expect(role).toBeHidden();
+  await page.getByRole("button", { name: "Remover pessoa" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Remover pessoa?" })
+    .getByRole("button", { name: "Remover pessoa" })
+    .click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Equipe" }),
+  ).toBeVisible();
+  await expect(page.getByText("removeu pessoa")).toBeVisible();
+  await page.getByRole("button", { name: "Mais ações" }).click();
+  await page.getByRole("button", { name: "Excluir espaço" }).click();
+  await page
+    .getByRole("alertdialog", { name: "Excluir espaço?" })
+    .getByRole("button", { name: "Excluir espaço" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /^Espaço ativo/ }),
+  ).toContainText("Pessoal");
+  expect([...violations, ...guestViolations]).toEqual([]);
+});
+
+test("o Leitor vê as telas sem botão de criar, editar, concluir ou comentar", async ({
+  page,
+  browser,
+}) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  await createTask(page, "Medir as janelas");
+  const reader = await joinAs(browser, await invite(page, "Leitor"));
+  await reader.goto("/tarefas");
+  await expect(
+    reader.getByRole("heading", { level: 1, name: "Tarefas" }),
+  ).toBeVisible();
+  await expect(
+    reader.getByRole("button", { name: "Criar tarefa" }),
+  ).toHaveCount(0);
+  await expect(reader.getByRole("checkbox")).toHaveCount(0);
+  await reader.getByRole("link", { name: "Medir as janelas" }).click();
+  await expect(
+    reader.getByRole("heading", { level: 1, name: "Medir as janelas" }),
+  ).toBeVisible();
+  for (const name of [
+    "Concluir",
+    "Excluir tarefa",
+    "Editar detalhes",
+    "Editar datas",
+    "Adicionar etapa",
+    "Comentar",
+  ])
+    await expect(reader.getByRole("button", { name })).toHaveCount(0);
+  await reader.goto(await teamUrl(reader));
+  await expect(
+    reader.getByRole("button", { name: "Convidar pessoa" }),
+  ).toHaveCount(0);
+  await expect(reader.getByText("Registro do espaço")).toHaveCount(0);
+  await expect(reader.getByRole("link", { name: "Parâmetros" })).toHaveCount(0);
+});
+
+test("no celular, Criar espaço abre o modal a partir do Menu", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await signUp(page);
+  await page.getByRole("button", { name: "Menu" }).click();
+  const menu = page.getByRole("dialog", { name: "Menu" });
+  await menu.getByRole("button", { name: /^Espaço ativo/ }).click();
+  await page.getByRole("button", { name: "Criar espaço" }).click();
+  const modal = page.getByRole("dialog", { name: "Criar espaço" });
+  await expect(modal.getByLabel("Nome")).toBeFocused();
+  await expect(menu).toBeHidden();
+});
+
+test("se o link do convite não puder ser copiado, um aviso diz e o link continua no campo", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: () => Promise.reject(new Error("negado")) },
+    });
+  });
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  await page.goto(await teamUrl(page));
+  await page.getByRole("button", { name: "Convidar pessoa" }).click();
+  await page
+    .getByRole("dialog", { name: "Convidar pessoa" })
+    .getByRole("button", { name: "Gerar convite" })
+    .click();
+  const linkModal = page.getByRole("dialog", { name: "Link do convite" });
+  await expect(
+    linkModal.getByText("O link não aparece de novo."),
+  ).toBeVisible();
+  await linkModal.getByRole("button", { name: "Copiar link" }).click();
+  await expect(linkModal.getByText("Copie o link do campo.")).toBeVisible();
+  await expect(linkModal).toBeVisible();
+  await expect(linkModal.getByLabel("Link")).toHaveValue(/\/convites\//);
+});
+
+test("no espaço pessoal não aparecem Atribuídas a mim, o filtro Responsável nem Equipe", async ({
+  page,
+}) => {
+  await signUp(page);
+  await createTask(page, "Regar as plantas");
+  await page.goto("/inicio");
+  await expect(page.getByRole("heading", { name: "Atrasadas" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Atribuídas a mim" }),
+  ).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Equipe" })).toHaveCount(0);
+  await page.goto("/tarefas");
+  await page.getByText("Filtros", { exact: true }).click();
+  await expect(page.getByLabel("Lista")).toBeVisible();
+  await expect(page.getByLabel("Responsável")).toHaveCount(0);
+  await expect(
+    page.getByRole("columnheader", { name: "Responsáveis" }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Regar as plantas" }).click();
+  await expect(page.getByRole("heading", { name: "Histórico" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Comentários" })).toHaveCount(
+    0,
+  );
+});
+
+test("dá para criar um espaço, convidar e comentar só pelo teclado", async ({
+  page,
+}) => {
+  await signUp(page);
+  await page.goto("/inicio");
+  await tabTo(page, "Espaço ativo Pessoal", "button");
+  await page.keyboard.press("Enter");
+  await tabTo(page, "Criar espaço", "button");
+  await page.keyboard.press("Enter");
+  const space = page.getByRole("dialog", { name: "Criar espaço" });
+  await expect(space.getByLabel("Nome")).toBeFocused();
+  await page.keyboard.type("Reforma");
+  await page.keyboard.press("Enter");
+  await expect(space).toBeHidden();
+
+  await tabTo(page, "Equipe", "link");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Equipe" }),
+  ).toBeVisible();
+  await tabTo(page, "Convidar pessoa", "button");
+  await page.keyboard.press("Enter");
+  const modal = page.getByRole("dialog", { name: "Convidar pessoa" });
+  await tabTo(page, "Gerar convite", "button", modal);
+  await page.keyboard.press("Enter");
+  await expect(modal).toBeHidden();
+  const linkModal = page.getByRole("dialog", { name: "Link do convite" });
+  await expect(linkModal.getByLabel("Link")).toBeFocused();
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  await tabTo(page, "Copiar link", "button", linkModal);
+  await page.keyboard.press("Enter");
+  await expect(linkModal).toBeHidden();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Link copiado" }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
+    "/convites/",
+  );
+
+  await createTask(page, "Pedir orçamento");
+  await tabTo(page, "Pedir orçamento", "link");
+  await page.keyboard.press("Enter");
+  await tabTo(page, "Comentar", "button");
+  await page.keyboard.press("Enter");
+  const comment = page.getByRole("dialog", { name: "Comentar" });
+  await expect(comment.getByLabel("Comentário")).toBeFocused();
+  await page.keyboard.type("Ligar para três lojas");
+  await tabTo(page, "Enviar comentário", "button", comment);
+  await page.keyboard.press("Enter");
+  await expect(comment).toBeHidden();
+  await expect(page.getByText("Ligar para três lojas")).toBeVisible();
 });

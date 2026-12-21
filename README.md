@@ -1,16 +1,16 @@
 # Tarefas
 
-App de tarefas parametrizável, feito com o design system GOOSE. Cada pessoa entra na própria conta e organiza as tarefas em listas dentro do seu espaço pessoal, com situações e campos definidos nos Parâmetros do espaço.
+App de tarefas parametrizável, feito com o design system GOOSE. Cada pessoa entra na própria conta e organiza as tarefas do seu espaço pessoal, com listas, situações e campos definidos nos Parâmetros do espaço. Cada módulo é um item do menu, criar é por um botão que abre um modal, e a tabela leva à página do item.
 
 Roda no computador, com SQLite, sem instalar banco.
 
 ## O que tem
 
 - Conta: criar, entrar e sair
-- Hoje, Importante, Planejado, Todas e Calendário, com as tarefas de todas as listas
-- Listas com cor, tarefas com prioridade, vencimento, horário, início, etapas, anotações, local, duração e etiquetas
-- Busca em todas as tarefas, sem diferença entre acento e maiúscula
-- Parâmetros do espaço: situações da tarefa e campos que aparecem no detalhe
+- Início: atrasadas, as que vencem hoje e as importantes
+- Tarefas: tabela e calendário do mês, com busca sem diferença entre acento e maiúscula e filtros por lista, situação, prioridade e vencimento
+- Página da tarefa: detalhes, datas, anotações, local, duração, etiquetas e etapas, cada grupo com o próprio "Editar"
+- Parâmetros do espaço: situações e a ordem delas, listas com cor e campos da tarefa
 - Aparência: tema claro, escuro ou do sistema, tamanho do texto e visão de cores
 
 ## Requisitos
@@ -73,9 +73,9 @@ e2e/             testes no navegador, com Playwright
 
 As telas principais a 1280px. As capturas em 320px, 768px e 1280px, no tema claro e no escuro, estão no pull request #6.
 
-![Hoje, tema claro](https://github.com/user-attachments/assets/2e61c77a-1659-4429-bdb0-2a8f05d192e9)
-![Lista com tarefas, tema claro](https://github.com/user-attachments/assets/fc33d2cf-7457-4d87-8613-82cfea9d97b3)
-![Detalhe da tarefa, tema claro](https://github.com/user-attachments/assets/ecd20708-b120-47a9-94d4-4aca2de0448e)
-![Calendário do mês, tema claro](https://github.com/user-attachments/assets/9e9f7bcf-0f66-492b-a08b-19d1bd14ef3b)
-![Parâmetros do espaço, tema claro](https://github.com/user-attachments/assets/96ff8c45-eafc-4442-a74d-0093cecda315)
-![Hoje, tema escuro](https://github.com/user-attachments/assets/2173f2b9-d72e-4255-80ea-d8a7b732854f)
+![Início, tema claro](https://github.com/user-attachments/assets/9dc1bbda-2dba-470a-ba5e-2534b461d2ed)
+![Tarefas em tabela, tema claro](https://github.com/user-attachments/assets/0e0641a1-e0f0-4551-96f7-c7ca1a7d84e3)
+![Página da tarefa, tema claro](https://github.com/user-attachments/assets/282a28dc-4d71-43ff-aad9-b01ed777c931)
+![Tarefas no calendário, tema claro](https://github.com/user-attachments/assets/6e21f2f7-3af2-4cf4-898d-632dd8005994)
+![Parâmetros do espaço, tema claro](https://github.com/user-attachments/assets/f1c93b4e-4855-411a-b553-7a757c86046c)
+![Início, tema escuro](https://github.com/user-attachments/assets/a15a9c12-512f-47f7-905d-6e89d12c6284)

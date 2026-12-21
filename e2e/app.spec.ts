@@ -174,6 +174,7 @@ test("as páginas passam no axe, em claro e escuro", async ({
     "/tarefas",
     "/tarefas?busca=nada-assim",
     "/tarefas?visao=calendario",
+    "/tarefas?visao=quadro",
     taskUrl,
     `${parameters}`,
     `${parameters}/situacoes`,
@@ -205,7 +206,13 @@ test("as páginas passam no axe, em claro e escuro", async ({
     .getByRole("link", { name: /^pessoa/ })
     .last()
     .getAttribute("href");
-  pages.push(teamTaskUrl, team, `${memberUrl}`, new URL(pendingLink).pathname);
+  pages.push(
+    teamTaskUrl,
+    team,
+    `${memberUrl}`,
+    new URL(pendingLink).pathname,
+    "/tarefas?visao=quadro&busca=tinta",
+  );
   const found: string[] = [];
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -387,6 +394,7 @@ test("a Aparência escolhida vale em todas as páginas da pessoa", async ({
     "/inicio",
     "/tarefas",
     "/tarefas?visao=calendario",
+    "/tarefas?visao=quadro",
     taskUrl,
     `${parameters}`,
     `${parameters}/situacoes`,
@@ -716,4 +724,179 @@ test("dá para criar um espaço, convidar e comentar só pelo teclado", async ({
   await page.keyboard.press("Enter");
   await expect(comment).toBeHidden();
   await expect(page.getByText("Ligar para três lojas")).toBeVisible();
+});
+
+function boardColumn(page: Page, name: string) {
+  return page
+    .getByRole("group", { name: "Tarefas por situação" })
+    .getByRole("list", { name });
+}
+
+async function pressOn(page: Page, locator: ReturnType<Page["getByRole"]>) {
+  await locator.focus();
+  await page.keyboard.press("Enter");
+}
+
+test("no quadro, dá para mover cartão e coluna só pelo teclado, e cada movimento é anunciado", async ({
+  page,
+}) => {
+  const violations = await watchCsp(page);
+  await signUp(page);
+  await createTask(page, "Comprar pão");
+  await createTask(page, "Comprar água");
+  await page.getByRole("link", { name: "Quadro" }).click();
+  const todo = boardColumn(page, "A fazer");
+  await expect(todo.getByRole("listitem")).toHaveText([
+    /Comprar pão/,
+    /Comprar água/,
+  ]);
+  await pressOn(
+    page,
+    todo.getByRole("button", { name: "Mover Comprar água para cima" }),
+  );
+  await expect(page.getByText("Movido para A fazer, posição 1 de 2")).toBeAttached();
+  await expect(todo.getByRole("listitem")).toHaveText([
+    /Comprar água/,
+    /Comprar pão/,
+  ]);
+  await pressOn(
+    page,
+    todo
+      .getByRole("listitem")
+      .filter({ hasText: "Comprar pão" })
+      .getByRole("button", { name: "Mover para" }),
+  );
+  await pressOn(page, page.getByRole("button", { name: "Feito", exact: true }));
+  await expect(page.getByText("Movido para Feito, posição 1 de 1")).toBeAttached();
+  await expect(boardColumn(page, "Feito").getByRole("listitem")).toHaveText([
+    /Comprar pão/,
+  ]);
+  await pressOn(page, page.getByRole("button", { name: "Mover coluna Feito" }));
+  await pressOn(page, page.getByRole("button", { name: "Para a esquerda" }));
+  await expect(page.getByText("Coluna Feito na posição 1 de 2")).toBeAttached();
+  await page.reload();
+  await expect(
+    page
+      .getByRole("group", { name: "Tarefas por situação" })
+      .getByRole("heading", { level: 2 }),
+  ).toHaveText([/^Feito/, /^A fazer/]);
+  await expect(todo.getByRole("listitem")).toHaveText([/Comprar água/]);
+  await page.getByRole("link", { name: "Comprar pão" }).click();
+  await expect(page.getByText("mudou a situação de")).toBeVisible();
+  expect(violations).toEqual([]);
+});
+
+test("no quadro, dá para mover o cartão arrastando com o mouse e com o toque", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ hasTouch: true });
+  const page = await context.newPage();
+  await signUp(page);
+  await createTask(page, "Comprar pão");
+  await createTask(page, "Comprar água");
+  await page.goto("/tarefas?visao=quadro");
+  const todo = boardColumn(page, "A fazer");
+  const done = boardColumn(page, "Feito");
+  const water = todo.getByRole("listitem").filter({ hasText: "Comprar água" });
+  const from = (await water.getByText("Minhas tarefas").boundingBox())!;
+  const to = (await done.boundingBox())!;
+  await page.mouse.move(from.x + 8, from.y + 8);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 30, from.y + 30, { steps: 5 });
+  await page.mouse.move(to.x + to.width / 2, to.y + 20, { steps: 10 });
+  await page.mouse.up();
+  await expect(done.getByRole("listitem")).toHaveText([/Comprar água/]);
+
+  const bread = todo.getByRole("listitem").filter({ hasText: "Comprar pão" });
+  const start = (await bread.getByText("Minhas tarefas").boundingBox())!;
+  const target = (await done.boundingBox())!;
+  const touch = await page.context().newCDPSession(page);
+  const point = (x: number, y: number) => [{ x, y, id: 1 }];
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: point(start.x + 8, start.y + 8),
+  });
+  await page.waitForTimeout(700);
+  for (let step = 1; step <= 10; step += 1)
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: point(
+        start.x + 8 + ((target.x + target.width / 2 - start.x - 8) * step) / 10,
+        start.y + 8 + ((target.y + target.height - 10 - start.y - 8) * step) / 10,
+      ),
+    });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchEnd",
+    touchPoints: [],
+  });
+  await expect(done.getByRole("listitem")).toHaveCount(2);
+  await context.close();
+});
+
+test("no quadro, o Membro move cartões mas não colunas, e o Leitor não move nada", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  await createTask(page, "Medir as janelas");
+  await page.goto("/tarefas?visao=quadro");
+  await expect(
+    page.getByRole("button", { name: "Mover coluna A fazer" }),
+  ).toBeVisible();
+  const member = await joinAs(browser, await invite(page, "Membro"));
+  const reader = await joinAs(browser, await invite(page, "Leitor"));
+  await member.goto("/tarefas?visao=quadro");
+  await expect(
+    member.getByRole("button", { name: "Mover para" }),
+  ).toBeVisible();
+  await expect(member.getByRole("button", { name: /^Mover coluna/ })).toHaveCount(
+    0,
+  );
+  await reader.goto("/tarefas?visao=quadro");
+  await expect(
+    reader.getByRole("link", { name: "Medir as janelas" }),
+  ).toBeVisible();
+  await expect(reader.getByRole("button", { name: /^Mover/ })).toHaveCount(0);
+  await expect(reader.getByRole("button", { name: "Criar tarefa" })).toHaveCount(
+    0,
+  );
+  await expect(reader.getByLabel("Situação", { exact: true })).toHaveCount(0);
+});
+
+test("no quadro, o movimento recusado pelo servidor deixa o cartão no lugar e avisa", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(120_000);
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  await createTask(page, "Medir as janelas");
+  await createTask(page, "Comprar a tinta");
+  const member = await joinAs(browser, await invite(page, "Membro"));
+  await member.goto("/tarefas?visao=quadro");
+  const todo = boardColumn(member, "A fazer");
+  await expect(todo.getByRole("listitem")).toHaveText([
+    /Medir as janelas/,
+    /Comprar a tinta/,
+  ]);
+  await page.goto(await teamUrl(page));
+  await page
+    .getByRole("link", { name: /^pessoa/ })
+    .last()
+    .click();
+  await page.getByRole("button", { name: "Editar papel" }).click();
+  const role = page.getByRole("dialog", { name: "Editar papel" });
+  await role.getByRole("radio", { name: "Leitor" }).check();
+  await role.getByRole("button", { name: "Salvar papel" }).click();
+  await expect(role).toBeHidden();
+  await member
+    .getByRole("button", { name: "Mover Comprar a tinta para cima" })
+    .click();
+  await expect(member.getByText("A tarefa não foi movida.")).toBeVisible();
+  await expect(todo.getByRole("listitem")).toHaveText([
+    /Medir as janelas/,
+    /Comprar a tinta/,
+  ]);
 });

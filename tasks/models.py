@@ -234,6 +234,8 @@ class Task(models.Model):
     assignees = models.ManyToManyField(
         settings.AUTH_USER_MODEL, blank=True, related_name="assigned_tasks"
     )
+    board_position = models.PositiveIntegerField(default=0)
+    completed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = [
@@ -241,6 +243,45 @@ class Task(models.Model):
             models.F("due_time").asc(nulls_first=True),
             "-id",
         ]
+
+    @classmethod
+    def from_db(cls, db, field_names, values):
+        task = super().from_db(db, field_names, values)
+        task.saved_status_id = task.status_id
+        return task
+
+    def save(self, *args, **kwargs):
+        if self.status_id != getattr(self, "saved_status_id", None):
+            self.go_to_end_of_status()
+            if kwargs.get("update_fields") is not None:
+                kwargs["update_fields"] = {
+                    *kwargs["update_fields"],
+                    "board_position",
+                    "completed_at",
+                }
+        super().save(*args, **kwargs)
+        self.saved_status_id = self.status_id
+
+    def go_to_end_of_status(self):
+        last = self.status.tasks.exclude(pk=self.pk).aggregate(
+            models.Max("board_position")
+        )["board_position__max"]
+        self.board_position = (last or 0) + 1
+        self.completed_at = timezone.now() if self.status.completes else None
+
+    @transaction.atomic
+    def place_on_board(self, author, status, after):
+        if status != self.status:
+            before = self.values()
+            self.status = status
+            self.save(update_fields=["status"])
+            self.record_changes(author, before)
+        column = list(
+            status.tasks.exclude(pk=self.pk).order_by("board_position", "id")
+        )
+        column.insert(column.index(after) + 1 if after else 0, self)
+        for position, task in enumerate(column, start=1):
+            Task.objects.filter(pk=task.pk).update(board_position=position)
 
     @property
     def space(self):

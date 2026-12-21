@@ -73,9 +73,9 @@ e2e/             testes no navegador, com Playwright
 
 As telas principais a 1280px. As capturas em 320px, 768px e 1280px, no tema claro e no escuro, estão no pull request #6.
 
-![Início, tema claro](https://github.com/user-attachments/assets/9dc1bbda-2dba-470a-ba5e-2534b461d2ed)
+![Início, tema claro](https://github.com/user-attachments/assets/00c24ae1-f9bc-4a9a-a5ad-a98dc0e56137)
 ![Tarefas em tabela, tema claro](https://github.com/user-attachments/assets/0e0641a1-e0f0-4551-96f7-c7ca1a7d84e3)
 ![Página da tarefa, tema claro](https://github.com/user-attachments/assets/282a28dc-4d71-43ff-aad9-b01ed777c931)
 ![Tarefas no calendário, tema claro](https://github.com/user-attachments/assets/6e21f2f7-3af2-4cf4-898d-632dd8005994)
-![Parâmetros do espaço, tema claro](https://github.com/user-attachments/assets/f1c93b4e-4855-411a-b553-7a757c86046c)
-![Início, tema escuro](https://github.com/user-attachments/assets/a15a9c12-512f-47f7-905d-6e89d12c6284)
+![Parâmetros do espaço, tema claro](https://github.com/user-attachments/assets/9de4b49f-4500-4a02-a85f-3555f852c99a)
+![Início, tema escuro](https://github.com/user-attachments/assets/93e4ecc1-ec64-4532-b090-fa5633793c80)

@@ -17,7 +17,7 @@ const home: NavigationItem = { label: "Início", href: "/inicio", icon: "home" }
 const tasks: NavigationItem = {
   label: "Tarefas",
   href: "/tarefas",
-  icon: "list",
+  icon: "tasks",
 };
 const entry: NavigationItem = {
   label: "Central de Entrada",
@@ -79,11 +79,6 @@ export function AppLayout({ children }: { children: ReactNode }) {
       setToast({ message: flashMessages[flashMessages.length - 1].message });
   }, [flashMessages]);
 
-  function closeMobileMenuThenCreateSpace() {
-    document.querySelector("dialog:modal")?.dispatchEvent(new Event("cancel"));
-    setCreatingSpace(true);
-  }
-
   const space = spaces.find(({ active }) => active) ?? spaces[0];
   const parameters: NavigationItem = {
     label: "Parâmetros",
@@ -101,9 +96,9 @@ export function AppLayout({ children }: { children: ReactNode }) {
     ...(space.personal ? [] : [team]),
   ];
   const sections: NavigationSection[] = [
-    { label: "Ferramentas", icon: "document", items: tools },
+    { label: "Ferramentas", icon: "tools", items: tools },
     ...(management.length
-      ? [{ label: "Gestão", icon: "archive" as const, items: management }]
+      ? [{ label: "Gestão", icon: "management" as const, items: management }]
       : []),
   ];
   const shortcutOptions = [home, ...tools, ...management];
@@ -115,17 +110,16 @@ export function AppLayout({ children }: { children: ReactNode }) {
         context={{
           label: "Espaço ativo",
           value: String(space.id),
-          options: [
-            ...spaces.map(({ id, name }) => ({
-              value: String(id),
-              label: name,
-            })),
-            { value: "criar", label: "Criar espaço" },
-          ],
-          onChange: (value) =>
-            value === "criar"
-              ? closeMobileMenuThenCreateSpace()
-              : router.post("/espacos/ativo", { space: value }),
+          options: spaces.map(({ id, name }) => ({
+            value: String(id),
+            label: name,
+          })),
+          onChange: (value) => router.post("/espacos/ativo", { space: value }),
+        }}
+        contextAction={{
+          label: "Criar espaço",
+          icon: "add",
+          onSelect: () => setCreatingSpace(true),
         }}
         home={home}
         sections={sections}

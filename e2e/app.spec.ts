@@ -99,7 +99,7 @@ async function invite(page: Page, role: "Dono" | "Membro" | "Leitor") {
   await modal.getByRole("button", { name: "Gerar convite" }).click();
   await expect(modal).toBeHidden();
   const linkModal = page.getByRole("dialog", { name: "Link do convite" });
-  const link = await linkModal.getByLabel("Link").inputValue();
+  const link = await linkModal.getByLabel("Link do convite").inputValue();
   await page.keyboard.press("Escape");
   await expect(linkModal).toBeHidden();
   return link;
@@ -196,7 +196,7 @@ test("as páginas passam no axe, em claro e escuro", async ({
   ).toBeVisible();
   const teamTaskUrl = new URL(page.url()).pathname;
   await page.getByRole("button", { name: "Comentar" }).click();
-  const comment = page.getByRole("dialog", { name: "Comentar" });
+  const comment = page.getByRole("dialog", { name: "Novo comentário" });
   await comment.getByLabel("Comentário").fill("Vou na loja amanhã");
   await comment.getByRole("button", { name: "Enviar comentário" }).click();
   await expect(comment).toBeHidden();
@@ -532,7 +532,7 @@ test("a CSP não registra violação no percurso do espaço de equipe", async ({
   await expect(details).toBeHidden();
   await expect(page.getByText("pôs pessoa")).toBeVisible();
   await page.getByRole("button", { name: "Comentar" }).click();
-  const comment = page.getByRole("dialog", { name: "Comentar" });
+  const comment = page.getByRole("dialog", { name: "Novo comentário" });
   await comment.getByLabel("Comentário").fill("Trena na gaveta");
   await comment.getByRole("button", { name: "Enviar comentário" }).click();
   await expect(page.getByText("Trena na gaveta")).toBeVisible();
@@ -623,9 +623,7 @@ test("o Leitor vê as telas sem botão de criar, editar, concluir ou comentar", 
   expect((await reader.goto("/central"))?.status()).toBe(403);
 });
 
-test("no celular, Criar espaço abre o modal a partir do Menu", async ({
-  page,
-}) => {
+test("criar espaço pelo menu do celular abre a janela", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await signUp(page);
   await page.getByRole("button", { name: "Menu" }).click();
@@ -637,7 +635,104 @@ test("no celular, Criar espaço abre o modal a partir do Menu", async ({
   await expect(menu).toBeHidden();
 });
 
-test("se o link do convite não puder ser copiado, um aviso diz e o link continua no campo", async ({
+test("excluir um comentário pede confirmação e tira o comentário da tarefa", async ({
+  page,
+  browser,
+}) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  const guest = await joinAs(browser, await invite(page, "Membro"));
+  await createTask(page, "Pintar a sala");
+  await page.getByRole("link", { name: "Pintar a sala" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Pintar a sala" }),
+  ).toBeVisible();
+  await guest.goto(page.url());
+  await guest.getByRole("button", { name: "Comentar" }).click();
+  const guestComment = guest.getByRole("dialog", { name: "Novo comentário" });
+  await guestComment.getByLabel("Comentário").fill("Comprei o rolo");
+  await guestComment.getByRole("button", { name: "Enviar comentário" }).click();
+  await expect(guestComment).toBeHidden();
+  await expect(guest.getByText("Comprei o rolo")).toHaveCount(1);
+
+  await page.reload();
+  await page.getByRole("button", { name: "Comentar" }).click();
+  const comment = page.getByRole("dialog", { name: "Novo comentário" });
+  await comment.getByLabel("Comentário").fill("Já tenho a tinta");
+  await comment.getByRole("button", { name: "Enviar comentário" }).click();
+  await expect(comment).toBeHidden();
+  const log = page.getByRole("log", { name: "Comentários da tarefa" });
+  await expect(log.getByText("Já tenho a tinta")).toHaveCount(1);
+  await expect(log.getByText("Comprei o rolo")).toHaveCount(1);
+  await expect(
+    log.getByRole("button", { name: /^Excluir comentário/ }),
+  ).toHaveCount(1);
+
+  await log
+    .getByRole("button", { name: "Excluir comentário: Já tenho a tinta" })
+    .click();
+  const confirm = page.getByRole("alertdialog", {
+    name: "Excluir comentário?",
+  });
+  await expect(
+    confirm.getByText("O comentário some para todos e não volta."),
+  ).toBeVisible();
+  await expect(log.getByText("Já tenho a tinta")).toHaveCount(1);
+  await confirm.getByRole("button", { name: "Excluir comentário" }).click();
+  await expect(log.getByText("Já tenho a tinta")).toHaveCount(0);
+  await expect(log.getByText("Comprei o rolo")).toHaveCount(1);
+  await guest.reload();
+  await expect(guest.getByText("Comprei o rolo")).toHaveCount(1);
+  await expect(guest.getByText("Já tenho a tinta")).toHaveCount(0);
+  await guest.close();
+});
+
+test("a falha de rede depois de uma recusa mostra confira a conexão", async ({
+  page,
+}) => {
+  await signUp(page);
+  const lists = `${await parametersUrl(page)}/listas`;
+  await page.goto(lists);
+  await page.getByRole("button", { name: "Criar lista" }).click();
+  const newList = page.getByRole("dialog", { name: "Criar lista" });
+  await newList.getByLabel("Nome").fill("Obra");
+  await newList.getByRole("button", { name: "Criar lista" }).click();
+  await expect(page.getByRole("link", { name: "Obra" })).toBeVisible();
+
+  await page.goto("/central");
+  const other = await page.context().newPage();
+  await other.goto(lists);
+  await other.getByRole("link", { name: "Obra" }).click();
+  await other.getByRole("button", { name: "Excluir lista" }).click();
+  await other
+    .getByRole("alertdialog", { name: "Excluir lista?" })
+    .getByRole("button", { name: "Excluir lista" })
+    .click();
+  await expect(other.getByRole("link", { name: "Obra" })).toHaveCount(0);
+  await other.close();
+
+  const field = page.getByRole("textbox", { name: "Nova tarefa" });
+  const failures = page.getByRole("alert");
+  await field.fill("Comprar areia #obra");
+  await field.press("Enter");
+  await expect(
+    failures.getByText("Não há lista obra neste espaço."),
+  ).toBeVisible();
+
+  await page.route("**/central/criar", (route) => route.abort());
+  await field.fill("Comprar cimento");
+  await field.press("Enter");
+  await expect(
+    failures.getByText(
+      "A tarefa não foi criada. Confira a conexão e tente de novo.",
+    ),
+  ).toBeVisible();
+  await expect(
+    failures.getByText("Não há lista obra neste espaço."),
+  ).toHaveCount(1);
+});
+
+test("se o link do convite não puder ser copiado, o link fica selecionado no campo", async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -657,10 +752,19 @@ test("se o link do convite não puder ser copiado, um aviso diz e o link continu
   await expect(
     linkModal.getByText("O link não aparece de novo."),
   ).toBeVisible();
-  await linkModal.getByRole("button", { name: "Copiar link" }).click();
-  await expect(linkModal.getByText("Copie o link do campo.")).toBeVisible();
-  await expect(linkModal).toBeVisible();
-  await expect(linkModal.getByLabel("Link")).toHaveValue(/\/convites\//);
+  await linkModal.getByRole("button", { name: "Copiar" }).click();
+  const field = linkModal.getByLabel("Link do convite");
+  await expect(field).toHaveAccessibleDescription(
+    /Não deu para copiar\. Pressione Ctrl\+C\./,
+  );
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue(/\/convites\//);
+  expect(
+    await field.evaluate(
+      (input: HTMLInputElement) =>
+        input.selectionStart === 0 && input.selectionEnd === input.value.length,
+    ),
+  ).toBe(true);
 });
 
 test("no espaço pessoal não aparecem Atribuídas a mim, o filtro Responsável nem Equipe", async ({
@@ -715,14 +819,15 @@ test("dá para criar um espaço, convidar e comentar só pelo teclado", async ({
   await page.keyboard.press("Enter");
   await expect(modal).toBeHidden();
   const linkModal = page.getByRole("dialog", { name: "Link do convite" });
-  await expect(linkModal.getByLabel("Link")).toBeFocused();
+  await expect(linkModal.getByLabel("Link do convite")).toBeFocused();
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
-  await tabTo(page, "Copiar link", "button", linkModal);
+  await tabTo(page, "Copiar", "button", linkModal);
   await page.keyboard.press("Enter");
-  await expect(linkModal).toBeHidden();
   await expect(
-    page.getByRole("status").filter({ hasText: "Link copiado" }),
+    linkModal.getByRole("status").filter({ hasText: "Copiado" }),
   ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(linkModal).toBeHidden();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain(
     "/convites/",
   );
@@ -732,7 +837,7 @@ test("dá para criar um espaço, convidar e comentar só pelo teclado", async ({
   await page.keyboard.press("Enter");
   await tabTo(page, "Comentar", "button");
   await page.keyboard.press("Enter");
-  const comment = page.getByRole("dialog", { name: "Comentar" });
+  const comment = page.getByRole("dialog", { name: "Novo comentário" });
   await expect(comment.getByLabel("Comentário")).toBeFocused();
   await page.keyboard.type("Ligar para três lojas");
   await tabTo(page, "Enviar comentário", "button", comment);

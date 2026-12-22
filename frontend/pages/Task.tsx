@@ -39,6 +39,7 @@ type TaskComment = {
   date: string;
   time: string;
   own: boolean;
+  deletable: boolean;
 };
 
 type Props = SharedProps & {
@@ -268,27 +269,11 @@ function Comments({
   const { today } = usePage<SharedProps>().props;
   const [pending, setPending] = useState<ConversationMessage[]>([]);
 
-  if (!canEdit)
-    return (
-      <Card title="Comentários">
-        {comments.length ? (
-          <DataList
-            items={comments.map(({ author, date, time, text }) => ({
-              label: `${author} · ${shownDate(date)}, ${time}`,
-              value: text,
-            }))}
-          />
-        ) : (
-          <p>Nenhum comentário</p>
-        )}
-      </Card>
-    );
-
-  const settle = (id: string, status?: "sending" | "failed") =>
+  const settle = (id: string, change?: Partial<ConversationMessage>) =>
     setPending((current) =>
-      status
+      change
         ? current.map((message) =>
-            message.id === id ? { ...message, status } : message,
+            message.id === id ? { ...message, ...change } : message,
           )
         : current.filter((message) => message.id !== id),
     );
@@ -296,9 +281,34 @@ function Comments({
   function deliver(id: string, text: string) {
     post(`/tarefas/${task.id}/comentarios`, { text }).then(
       () => settle(id),
-      () => settle(id, "failed"),
+      (errors?: Record<string, string>) =>
+        settle(id, { status: "failed", failureReason: errors?.comment }),
     );
   }
+
+  const write = canEdit && {
+    onSubmit: (text: string) => {
+      const id = `novo-${Date.now()}`;
+      setPending((current) => [
+        ...current,
+        {
+          id,
+          author: "",
+          text,
+          date: today,
+          time: new Date().toTimeString().slice(0, 5),
+          own: true,
+          status: "sending",
+        },
+      ]);
+      deliver(id, text);
+    },
+    onRetry: (id: string) => {
+      settle(id, { status: "sending", failureReason: undefined });
+      deliver(id, pending.find((message) => message.id === id)?.text ?? "");
+    },
+    onDiscard: (id: string) => settle(id),
+  };
 
   return (
     <Card title="Comentários">
@@ -306,6 +316,7 @@ function Comments({
         label="Comentários da tarefa"
         today={today}
         composeInModal
+        maxLength={2000}
         messages={[
           ...comments.map(({ id, ...comment }) => ({
             id: String(id),
@@ -313,27 +324,7 @@ function Comments({
           })),
           ...pending,
         ]}
-        onSubmit={(text) => {
-          const id = `novo-${Date.now()}`;
-          setPending((current) => [
-            ...current,
-            {
-              id,
-              author: "",
-              text,
-              date: today,
-              time: new Date().toTimeString().slice(0, 5),
-              own: true,
-              status: "sending",
-            },
-          ]);
-          deliver(id, text);
-        }}
-        onRetry={(id) => {
-          settle(id, "sending");
-          deliver(id, pending.find((message) => message.id === id)?.text ?? "");
-        }}
-        onDiscard={(id) => settle(id)}
+        {...write}
         onDelete={(id) =>
           void post(`/comentarios/${id}/excluir`).catch(() => {})
         }

@@ -53,6 +53,8 @@ OWNER = [Membership.Role.OWNER]
 
 BOARD_DONE_DAYS = 14
 
+COMMENT_LIMIT = Comment._meta.get_field("text").max_length
+
 
 def payload(request):
     if request.content_type != "application/json":
@@ -490,6 +492,7 @@ def task_view(request, task_id):
     task = get_object_or_404(tasks_of(request.user), pk=task_id)
     space = task.space
     team = not space.personal
+    moderates = space.is_owner(request.user)
     return render(
         request,
         "Task",
@@ -507,6 +510,7 @@ def task_view(request, task_id):
                     "date": moment(comment.created_at).date().isoformat(),
                     "time": moment(comment.created_at).strftime("%H:%M"),
                     "own": comment.author == request.user,
+                    "deletable": moderates or comment.author == request.user,
                 }
                 for comment in task.comments.select_related("author")
             ]
@@ -1215,7 +1219,9 @@ def create_comment(request, task_id):
     text = str(payload(request).get("text", "")).strip()
     if not text:
         return back(request, {"comment": "Escreva o comentário."})
-    task.comments.create(author=request.user, text=text[:2000])
+    if len(text) > COMMENT_LIMIT:
+        return back(request, {"comment": f"Use até {COMMENT_LIMIT} caracteres."})
+    task.comments.create(author=request.user, text=text)
     messages.success(request, "Comentário enviado")
     return back(request)
 

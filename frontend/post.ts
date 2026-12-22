@@ -12,9 +12,9 @@ export function post(
       preserveScroll: options.preserveScroll ?? true,
       onSuccess: (page) =>
         Object.keys(page.props.errors ?? {}).length
-          ? reject()
+          ? reject(page.props.errors)
           : resolve(page.props),
-      onError: () => reject(),
+      onError: (errors) => reject(errors),
       onNetworkError: () => reject(),
     });
   });

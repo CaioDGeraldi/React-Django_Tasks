@@ -424,7 +424,7 @@ def entry_view(request):
         "Entry",
         {
             "lists": [
-                {"id": item.id, "name": item.name}
+                {"id": item.id, "name": item.name, "color": item.color}
                 for item in sorted_by_name(space.lists.all())
             ],
             "people": None

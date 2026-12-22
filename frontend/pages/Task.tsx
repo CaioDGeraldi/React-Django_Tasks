@@ -3,7 +3,9 @@ import {
   Button,
   Card,
   CheckboxField,
+  CheckboxGroupField,
   ConfirmDialog,
+  Conversation,
   DataList,
   DateField,
   FieldGroup,
@@ -13,6 +15,7 @@ import {
   SelectField,
   TextAreaField,
   TextField,
+  type ConversationMessage,
 } from "@caiodgeraldi/goose";
 import { router, usePage } from "@inertiajs/react";
 import { useState } from "react";
@@ -33,8 +36,9 @@ type TaskComment = {
   id: number;
   author: string;
   text: string;
-  when: string;
-  canDelete: boolean;
+  date: string;
+  time: string;
+  own: boolean;
 };
 
 type Props = SharedProps & {
@@ -55,7 +59,6 @@ type Editing =
   | "notes"
   | "more"
   | "new-step"
-  | "comment"
   | { step: Step }
   | undefined;
 
@@ -209,11 +212,7 @@ export default function Task() {
           onEdit={(step) => setEditing({ step })}
         />
         {comments && (
-          <Comments
-            comments={comments}
-            canEdit={canEdit}
-            onAdd={() => setEditing("comment")}
-          />
+          <Comments task={task} comments={comments} canEdit={canEdit} />
         )}
         {history && (
           <Card title="Histórico">
@@ -234,7 +233,6 @@ export default function Task() {
           onClose={close}
         />
       )}
-      {editing === "comment" && <CommentModal task={task} onClose={close} />}
       {editing === "dates" && <DatesModal task={task} onClose={close} />}
       {editing === "notes" && <NotesModal task={task} onClose={close} />}
       {editing === "more" && <MoreFieldsModal task={task} onClose={close} />}
@@ -259,99 +257,88 @@ export default function Task() {
 }
 
 function Comments({
+  task,
   comments,
   canEdit,
-  onAdd,
-}: {
-  comments: TaskComment[];
-  canEdit: boolean;
-  onAdd: () => void;
-}) {
-  const [deleting, setDeleting] = useState<TaskComment>();
-  return (
-    <Card title="Comentários">
-      {comments.length ? (
-        <ul className="comment-list">
-          {comments.map((comment) => (
-            <li key={comment.id}>
-              <p className="comment-meta">
-                <strong>{comment.author}</strong>
-                <span>{comment.when}</span>
-              </p>
-              <p className="notes">{comment.text}</p>
-              {comment.canDelete && (
-                <div className="comment-action">
-                  <Button
-                    label="Excluir"
-                    aria-label={`Excluir comentário de ${comment.author}`}
-                    variant="tertiary"
-                    onClick={() => setDeleting(comment)}
-                  />
-                </div>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p>Nenhum comentário</p>
-      )}
-      {canEdit && (
-        <div className="card-action">
-          <Button
-            label="Comentar"
-            icon="add"
-            variant="secondary"
-            onClick={onAdd}
-          />
-        </div>
-      )}
-      <ConfirmDialog
-        open={deleting !== undefined}
-        onClose={() => setDeleting(undefined)}
-        title="Excluir comentário?"
-        confirmAction={{
-          label: "Excluir comentário",
-          icon: "delete",
-          onClick: () => {
-            setDeleting(undefined);
-            void post(`/comentarios/${deleting?.id}/excluir`).catch(() => {});
-          },
-        }}
-      >
-        <p>O comentário de {deleting?.author} será excluído.</p>
-      </ConfirmDialog>
-    </Card>
-  );
-}
-
-function CommentModal({
-  task,
-  onClose,
 }: {
   task: TaskDetail;
-  onClose: () => void;
+  comments: TaskComment[];
+  canEdit: boolean;
 }) {
-  const errors = useErrors();
-  const { values, changed, text } = useFormValues({ text: "" });
+  const { today } = usePage<SharedProps>().props;
+  const [pending, setPending] = useState<ConversationMessage[]>([]);
+
+  if (!canEdit)
+    return (
+      <Card title="Comentários">
+        {comments.length ? (
+          <DataList
+            items={comments.map(({ author, date, time, text }) => ({
+              label: `${author} · ${shownDate(date)}, ${time}`,
+              value: text,
+            }))}
+          />
+        ) : (
+          <p>Nenhum comentário</p>
+        )}
+      </Card>
+    );
+
+  const settle = (id: string, status?: "sending" | "failed") =>
+    setPending((current) =>
+      status
+        ? current.map((message) =>
+            message.id === id ? { ...message, status } : message,
+          )
+        : current.filter((message) => message.id !== id),
+    );
+
+  function deliver(id: string, text: string) {
+    post(`/tarefas/${task.id}/comentarios`, { text }).then(
+      () => settle(id),
+      () => settle(id, "failed"),
+    );
+  }
+
   return (
-    <FormModal
-      id="comment-form"
-      title="Comentar"
-      submitLabel="Enviar comentário"
-      url={`/tarefas/${task.id}/comentarios`}
-      data={values}
-      changed={changed}
-      onClose={onClose}
-    >
-      <TextAreaField
-        id="comment-text"
-        label="Comentário"
-        maxLength={2000}
-        value={values.text}
-        onChange={text("text")}
-        error={errors.comment}
+    <Card title="Comentários">
+      <Conversation
+        label="Comentários da tarefa"
+        today={today}
+        composeInModal
+        messages={[
+          ...comments.map(({ id, ...comment }) => ({
+            id: String(id),
+            ...comment,
+          })),
+          ...pending,
+        ]}
+        onSubmit={(text) => {
+          const id = `novo-${Date.now()}`;
+          setPending((current) => [
+            ...current,
+            {
+              id,
+              author: "",
+              text,
+              date: today,
+              time: new Date().toTimeString().slice(0, 5),
+              own: true,
+              status: "sending",
+            },
+          ]);
+          deliver(id, text);
+        }}
+        onRetry={(id) => {
+          settle(id, "sending");
+          deliver(id, pending.find((message) => message.id === id)?.text ?? "");
+        }}
+        onDiscard={(id) => settle(id)}
+        onDelete={(id) =>
+          void post(`/comentarios/${id}/excluir`).catch(() => {})
+        }
       />
-    </FormModal>
+    </Card>
   );
 }
 
@@ -489,32 +476,14 @@ function DetailsModal({
         error={errors.priority}
       />
       {people && (
-        <fieldset
-          className="choice-group"
-          aria-describedby={errors.assignees ? "assignees-error" : undefined}
-        >
-          <legend>Responsáveis</legend>
-          {people.map(({ value, label }) => (
-            <CheckboxField
-              key={value}
-              id={`assignee-${value}`}
-              label={label}
-              checked={assignees.includes(value)}
-              onChange={(event) =>
-                setAssignees(
-                  event.target.checked
-                    ? [...assignees, value]
-                    : assignees.filter((id) => id !== value),
-                )
-              }
-            />
-          ))}
-          {errors.assignees && (
-            <p id="assignees-error" className="choice-error">
-              {errors.assignees}
-            </p>
-          )}
-        </fieldset>
+        <CheckboxGroupField
+          id="task-assignees"
+          label="Responsáveis"
+          options={people}
+          value={assignees}
+          onChange={setAssignees}
+          error={errors.assignees}
+        />
       )}
     </FormModal>
   );

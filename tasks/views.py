@@ -504,9 +504,9 @@ def task_view(request, task_id):
                     "id": comment.id,
                     "author": comment.author.get_username(),
                     "text": comment.text,
-                    "when": shown_moment(comment.created_at),
-                    "canDelete": comment.author == request.user
-                    or space.is_owner(request.user),
+                    "date": moment(comment.created_at).date().isoformat(),
+                    "time": moment(comment.created_at).strftime("%H:%M"),
+                    "own": comment.author == request.user,
                 }
                 for comment in task.comments.select_related("author")
             ]

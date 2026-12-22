@@ -2,14 +2,13 @@ import {
   Banner,
   Card,
   ConfirmDialog,
+  CopyField,
   History,
   Modal,
   Page,
   RadioField,
   Table,
   TextField,
-  Toast,
-  type ToastMessage,
 } from "@caiodgeraldi/goose";
 import { router, usePage } from "@inertiajs/react";
 import { useState } from "react";
@@ -52,7 +51,6 @@ export default function Team() {
   const [dialog, setDialog] = useState<Dialog>();
   const [dismissed, setDismissed] = useState<string>();
   const [shownLink, setShownLink] = useState<string | null>(null);
-  const [toast, setToast] = useState<ToastMessage>();
   const close = () => setDialog(undefined);
   const problem = errors.member !== dismissed ? errors.member : undefined;
   const base = `/espacos/${space.id}`;
@@ -125,13 +123,8 @@ export default function Team() {
         <InvitationLinkModal
           link={newInvitationLink}
           onClose={() => setShownLink(newInvitationLink)}
-          onCopied={() => {
-            setShownLink(newInvitationLink);
-            setToast({ message: "Link copiado" });
-          }}
         />
       )}
-      <Toast toast={toast} onDismiss={() => setToast(undefined)} />
       {dialog === "invite" && roles && (
         <InviteModal base={base} roles={roles} onClose={close} />
       )}
@@ -258,37 +251,17 @@ function InviteModal({
 function InvitationLinkModal({
   link,
   onClose,
-  onCopied,
 }: {
   link: string;
   onClose: () => void;
-  onCopied: () => void;
 }) {
-  const [copyFailed, setCopyFailed] = useState(false);
   return (
-    <Modal
-      title="Link do convite"
-      open
-      onClose={onClose}
-      primaryAction={{
-        label: "Copiar link",
-        onClick: () =>
-          void Promise.resolve()
-            .then(() => navigator.clipboard.writeText(link))
-            .then(onCopied, () => setCopyFailed(true)),
-      }}
-    >
-      {copyFailed && (
-        <Banner tone="danger" title="Link não copiado">
-          <p>Copie o link do campo.</p>
-        </Banner>
-      )}
-      <TextField
+    <Modal title="Link do convite" open onClose={onClose}>
+      <CopyField
         id="invitation-link"
-        label="Link"
+        label="Link do convite"
         help="O link não aparece de novo."
         value={link}
-        readOnly
         onFocus={(event) => event.target.select()}
       />
     </Modal>

@@ -7,13 +7,13 @@ import {
   type DataListItem,
 } from "@caiodgeraldi/goose";
 import { usePage } from "@inertiajs/react";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { withAppLayout } from "../AppLayout";
 import { dueText, ListName, priorityNames, shownDate, visit } from "../labels";
 import { post } from "../post";
-import type { Priority, SharedProps, TaskRow } from "../types";
+import type { ListColor, Priority, SharedProps, TaskRow } from "../types";
 
-type EntryList = { id: number; name: string };
+type EntryList = { id: number; name: string; color: ListColor };
 type CreatedTask = TaskRow & { listId: number };
 type Props = SharedProps & {
   lists: EntryList[];
@@ -76,7 +76,7 @@ function entryDate(word: string, today: Date): string | null | false {
   return exists ? isoDate(found) : null;
 }
 
-function Source({ value, source }: { value: string; source?: string }) {
+function Source({ value, source }: { value: ReactNode; source?: string }) {
   return (
     <>
       {value}
@@ -154,7 +154,10 @@ function read(
     matching.length === 1 && {
       label: "Lista",
       value: (
-        <Source value={matching[0].name} source={listName && `#${listName}`} />
+        <Source
+          value={<ListName name={matching[0].name} color={matching[0].color} />}
+          source={listName && `#${listName}`}
+        />
       ),
     },
     !!due && {
@@ -191,8 +194,9 @@ function read(
 }
 
 export default function Entry() {
-  const { lists, people, today, errors } = usePage<Props>().props;
+  const { lists, people, today } = usePage<Props>().props;
   const [text, setText] = useState("");
+  const [refusal, setRefusal] = useState<string>();
   const [createdNow, setCreatedNow] = useState<CreatedTask[]>([]);
   const lastListOfVisit = useRef(
     Promise.resolve<number | undefined>(undefined),
@@ -207,6 +211,9 @@ export default function Entry() {
       const props = await post("/central/criar", {
         text: sent,
         list: listId ?? null,
+      }).catch((errors?: Record<string, string>) => {
+        setRefusal(errors?.entry);
+        throw errors;
       });
       return props.created as CreatedTask;
     });
@@ -236,62 +243,61 @@ export default function Entry() {
     <Page
       title="Central de Entrada"
       asideLabel="Como escrever"
+      asideAfterFirstBlock
       aside={
         <Card title="Como escrever" headingLevel={2}>
           <DataList items={markers} />
         </Card>
       }
     >
-      <div className="stack">
-        <QuickEntry
-          id="entry-text"
-          label="Nova tarefa"
-          help="Pressione Enter para criar."
-          maxLength={200}
-          onTextChange={setText}
-          onSubmit={create}
-          preview={reading && <DataList items={reading.items} />}
-          blockedReason={reading?.reason}
-          failureMessage={
-            errors.entry ??
-            "A tarefa não foi criada. Confira a conexão e tente de novo."
-          }
-        />
-        {createdNow.length > 0 && (
-          <Card title="Criadas agora" headingLevel={2}>
-            <Table
-              label="Criadas agora"
-              itemName={{ one: "tarefa", other: "tarefas" }}
-              rows={createdNow}
-              rowId={({ id }) => String(id)}
-              nameColumn={{
-                id: "title",
-                label: "Título",
-                value: ({ title }) => title,
-                link: ({ id }) => visit(`/tarefas/${id}`),
-              }}
-              columns={[
-                {
-                  id: "due",
-                  label: "Vencimento",
-                  value: ({ dueDate, dueTime }) => dueText(dueDate, dueTime),
-                },
-                {
-                  id: "list",
-                  label: "Lista",
-                  value: ({ listName, listColor }) => (
-                    <ListName name={listName} color={listColor} />
-                  ),
-                },
-              ]}
-              emptyState={{
-                title: "Nenhuma tarefa criada agora",
-                headingLevel: 3,
-              }}
-            />
-          </Card>
-        )}
-      </div>
+      <QuickEntry
+        id="entry-text"
+        label="Nova tarefa"
+        help="Pressione Enter para criar."
+        maxLength={200}
+        onTextChange={setText}
+        onSubmit={create}
+        preview={reading && <DataList items={reading.items} />}
+        blockedReason={reading?.reason}
+        failureMessage={
+          refusal ??
+          "A tarefa não foi criada. Confira a conexão e tente de novo."
+        }
+      />
+      {createdNow.length > 0 && (
+        <Card title="Criadas agora" headingLevel={2}>
+          <Table
+            label="Criadas agora"
+            itemName={{ one: "tarefa", other: "tarefas" }}
+            rows={createdNow}
+            rowId={({ id }) => String(id)}
+            nameColumn={{
+              id: "title",
+              label: "Título",
+              value: ({ title }) => title,
+              link: ({ id }) => visit(`/tarefas/${id}`),
+            }}
+            columns={[
+              {
+                id: "due",
+                label: "Vencimento",
+                value: ({ dueDate, dueTime }) => dueText(dueDate, dueTime),
+              },
+              {
+                id: "list",
+                label: "Lista",
+                value: ({ listName, listColor }) => (
+                  <ListName name={listName} color={listColor} />
+                ),
+              },
+            ]}
+            emptyState={{
+              title: "Nenhuma tarefa criada agora",
+              headingLevel: 3,
+            }}
+          />
+        </Card>
+      )}
     </Page>
   );
 }

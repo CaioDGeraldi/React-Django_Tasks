@@ -1,6 +1,5 @@
 import calendar
 import json
-import unicodedata
 from datetime import date, time, timedelta
 
 from django.contrib import messages
@@ -17,7 +16,16 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_GET, require_POST
 from inertia import render
 
-from .forms import LoginForm, RegisterForm, TaskCreateForm, TaskForm, TaskListForm
+from .forms import (
+    LoginForm,
+    RegisterForm,
+    TaskCreateForm,
+    TaskForm,
+    TaskListForm,
+    read_entry,
+    sorted_by_name,
+    without_accents,
+)
 from .models import (
     Comment,
     Invitation,
@@ -73,14 +81,6 @@ def back(request, errors=None):
     if errors:
         request.session["errors"] = errors
     return redirect(safe(request, request.headers.get("Referer", "")) or "/")
-
-
-def without_accents(text):
-    return "".join(
-        c
-        for c in unicodedata.normalize("NFD", text.casefold())
-        if unicodedata.category(c) != "Mn"
-    )
 
 
 def active_space(user):
@@ -413,6 +413,60 @@ def create_task(request):
     form.save()
     complete_guidance(request.user, "task-created")
     messages.success(request, "Tarefa criada")
+    return back(request)
+
+
+@require_GET
+def entry_view(request):
+    space = editable_active_space(request.user)
+    return render(
+        request,
+        "Entry",
+        {
+            "lists": [
+                {"id": item.id, "name": item.name}
+                for item in sorted_by_name(space.lists.all())
+            ],
+            "people": None
+            if space.personal
+            else [user.get_username() for user in space.editors()],
+            "created": request.session.pop("created_task", None),
+        },
+    )
+
+
+@require_POST
+def create_entry_task(request):
+    space = editable_active_space(request.user)
+    data = payload(request)
+    last_list_id = str(data.get("list") or "")
+    last_list = last_list_id.isdigit() and space.lists.filter(pk=last_list_id).first()
+    today = timezone.localdate()
+    try:
+        entry = read_entry(str(data.get("text") or ""), space, today, last_list)
+    except ValidationError as error:
+        return back(request, {"entry": error.messages[0]})
+    form = TaskCreateForm(
+        {
+            "title": entry["title"],
+            "task_list": entry["task_list"].id,
+            "due_date": entry["due_date"],
+            "priority": entry["priority"],
+        },
+        instance=Task(
+            status=space.first_status(completes=False), due_time=entry["due_time"]
+        ),
+        space=space,
+    )
+    if not form.is_valid():
+        return back(request, {"entry": next(iter(first_errors(form).values()))})
+    with transaction.atomic():
+        task = form.save()
+        task.assignees.set(entry["assignees"])
+    complete_guidance(request.user, "task-created")
+    request.session["created_task"] = task_row(task, today) | {
+        "listId": task.task_list_id
+    }
     return back(request)
 
 

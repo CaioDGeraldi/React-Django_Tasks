@@ -14,6 +14,8 @@ urlpatterns = [
     path("tarefas/criar", views.create_task, name="create_task"),
     path("tarefas/concluir", views.complete_tasks, name="complete_tasks"),
     path("tarefas/mover", views.move_tasks, name="move_tasks"),
+    path("central", views.entry_view, name="entry"),
+    path("central/criar", views.create_entry_task, name="create_entry_task"),
     path("tarefas/<int:task_id>", views.task_view, name="task"),
     path("tarefas/<int:task_id>/salvar", views.update_task, name="update_task"),
     path(

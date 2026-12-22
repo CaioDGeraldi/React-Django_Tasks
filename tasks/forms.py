@@ -1,11 +1,124 @@
 import re
+import unicodedata
+from datetime import date, time, timedelta
 
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, UserCreationForm
+from django.core.exceptions import ValidationError
 
 from .models import Status, Task, TaskList
 
 TITLE_REQUIRED = {"required": "Informe um título."}
+
+WEEKDAYS = ["segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo"]
+ENTRY_PRIORITIES = {
+    "!alta": Task.Priority.HIGH,
+    "!media": Task.Priority.MEDIUM,
+    "!baixa": Task.Priority.LOW,
+}
+ENTRY_DATE = re.compile(r"(\d{1,2})/(\d{1,2})(?:/(\d{4}))?")
+ENTRY_TIME = re.compile(r"([01]?\d|2[0-3])(?:h|:([0-5]\d))")
+ONLY_ONE = {
+    "dates": "Deixe só uma data.",
+    "times": "Deixe só um horário.",
+    "priorities": "Deixe só uma prioridade.",
+    "lists": "Deixe só uma lista.",
+}
+
+
+def without_accents(text):
+    return "".join(
+        c
+        for c in unicodedata.normalize("NFD", text.casefold())
+        if unicodedata.category(c) != "Mn"
+    )
+
+
+def list_key(name):
+    return re.sub(r"[\s-]", "", without_accents(name))
+
+
+def sorted_by_name(task_lists):
+    return sorted(task_lists, key=lambda item: (without_accents(item.name), item.id))
+
+
+def entry_date(word, today):
+    if word == "hoje":
+        return today
+    if word == "amanha":
+        return today + timedelta(days=1)
+    weekday = word.removesuffix("-feira")
+    if weekday in WEEKDAYS:
+        ahead = (WEEKDAYS.index(weekday) - today.weekday() - 1) % 7 + 1
+        return today + timedelta(days=ahead)
+    match = ENTRY_DATE.fullmatch(word)
+    if not match:
+        return False
+    day, month, year = (int(part) if part else None for part in match.groups())
+    if year is None:
+        year = today.year + ((month, day) < (today.month, today.day))
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
+
+
+def read_entry(text, space, today, last_list=None):
+    found = {"dates": [], "times": [], "priorities": [], "lists": [], "people": []}
+    words = []
+    for word in text.split():
+        key = without_accents(word)
+        if (day := entry_date(key, today)) is not False:
+            found["dates"].append((word, day))
+        elif match := ENTRY_TIME.fullmatch(key):
+            found["times"].append(time(int(match[1]), int(match[2] or 0)))
+        elif key in ENTRY_PRIORITIES:
+            found["priorities"].append(ENTRY_PRIORITIES[key])
+        elif key.startswith("#") and len(key) > 1:
+            found["lists"].append(word[1:])
+        elif key.startswith("@") and len(key) > 1 and not space.personal:
+            found["people"].append(word[1:])
+        else:
+            words.append(word)
+    title = " ".join(words)
+    if not title:
+        raise ValidationError("Escreva o que é a tarefa.")
+    for kind, message in ONLY_ONE.items():
+        if len(found[kind]) > 1:
+            raise ValidationError(message)
+    if found["lists"]:
+        name = found["lists"][0]
+        matching = [
+            item for item in space.lists.all() if list_key(item.name) == list_key(name)
+        ]
+        if not matching:
+            raise ValidationError(f"Não há lista {name} neste espaço.")
+        if len(matching) > 1:
+            raise ValidationError(
+                f"Há duas listas {name}. Renomeie uma em Parâmetros."
+            )
+        task_list = matching[0]
+    else:
+        task_list = last_list or sorted_by_name(space.lists.all())[0]
+    editors = {without_accents(user.get_username()): user for user in space.editors()}
+    for name in found["people"]:
+        if without_accents(name) not in editors:
+            raise ValidationError(f"{name} não pode ser responsável neste espaço.")
+    for word, day in found["dates"]:
+        if day is None:
+            raise ValidationError(f"Confira a data {word}.")
+    due_time = found["times"][0] if found["times"] else None
+    due_date = found["dates"][0][1] if found["dates"] else due_time and today
+    return {
+        "title": title,
+        "task_list": task_list,
+        "due_date": due_date,
+        "due_time": due_time,
+        "priority": found["priorities"][0]
+        if found["priorities"]
+        else Task.Priority.NONE,
+        "assignees": {editors[without_accents(name)] for name in found["people"]},
+    }
 
 
 class LoginForm(AuthenticationForm):

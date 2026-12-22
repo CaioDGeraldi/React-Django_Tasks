@@ -563,7 +563,16 @@ function TaskBoard({
       <Board
         label="Tarefas por situação"
         headingLevel={2}
-        columns={columns.map(({ id, title }) => ({ id, title }))}
+        columns={columns.map(({ id, title, completes }) => ({
+          id,
+          title,
+          footer: completes && (
+            <span>
+              Concluídas há mais tempo estão na{" "}
+              <Link href={completedHref}>Tabela</Link>.
+            </span>
+          ),
+        }))}
         cards={cards.map((card) => ({
           id: String(card.id),
           columnId: card.statusId,
@@ -591,12 +600,6 @@ function TaskBoard({
         onMove={canEdit ? moveCard : undefined}
         onMoveColumn={canEdit && canMoveColumns ? moveColumn : undefined}
       />
-      {columns.some(({ completes }) => completes) && (
-        <p className="row-support">
-          Concluídas há mais tempo estão na{" "}
-          <Link href={completedHref}>Tabela</Link>.
-        </p>
-      )}
     </div>
   );
 }

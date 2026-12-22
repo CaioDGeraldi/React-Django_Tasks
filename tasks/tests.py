@@ -630,6 +630,15 @@ class PermissionTests(TeamTestCase):
             )
             self.assertEqual(Comment.objects.filter(pk=comment.pk).exists(), not allowed)
 
+    def test_the_comment_comes_marked_as_deletable_for_the_author_and_for_the_space_owner(
+        self,
+    ):
+        self.task.comments.create(author=self.member, text="Da bia")
+        for person, deletable in self.by_role(True, True, False):
+            self.as_person(person)
+            comments = self.props(f"/tarefas/{self.task.id}")["comments"]
+            self.assertEqual([c["deletable"] for c in comments], [deletable])
+
     def test_only_the_owner_opens_and_edits_the_parameters_beyond_the_lists(self):
         done = self.team.first_status(completes=True)
         base = f"/espacos/{self.team.id}/parametros"
@@ -972,6 +981,18 @@ class TeamRuleTests(TeamTestCase):
         self.assertFalse(Invitation.objects.exists())
         self.assertTrue(Task.objects.filter(pk=mine.pk).exists())
         self.assertEqual(self.space.lists.count(), 2)
+
+    def test_a_comment_above_2000_characters_is_refused_and_not_saved(self):
+        response = self.post_json(
+            f"/tarefas/{self.task.id}/comentarios", {"text": "a" * 2001}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.session_errors(), {"comment": "Use até 2000 caracteres."})
+        self.assertFalse(self.task.comments.exists())
+        self.post_json(
+            f"/tarefas/{self.task.id}/comentarios", {"text": f"  {'a' * 2000}  "}
+        )
+        self.assertEqual(len(self.task.comments.get().text), 2000)
 
 
 class BoardTestCase(TeamTestCase):

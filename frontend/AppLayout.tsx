@@ -19,6 +19,11 @@ const tasks: NavigationItem = {
   href: "/tarefas",
   icon: "list",
 };
+const entry: NavigationItem = {
+  label: "Central de Entrada",
+  href: "/central",
+  icon: "send",
+};
 
 export const brand = {
   name: "Tarefas",
@@ -90,17 +95,18 @@ export function AppLayout({ children }: { children: ReactNode }) {
     href: `/espacos/${space.id}/equipe`,
     icon: "people",
   };
+  const tools = space.role === "reader" ? [tasks] : [tasks, entry];
   const management = [
     ...(space.role === "reader" ? [] : [parameters]),
     ...(space.personal ? [] : [team]),
   ];
   const sections: NavigationSection[] = [
-    { label: "Ferramentas", icon: "document", items: [tasks] },
+    { label: "Ferramentas", icon: "document", items: tools },
     ...(management.length
       ? [{ label: "Gestão", icon: "archive" as const, items: management }]
       : []),
   ];
-  const shortcutOptions = [home, tasks, ...management];
+  const shortcutOptions = [home, ...tools, ...management];
 
   return (
     <>

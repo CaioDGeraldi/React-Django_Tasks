@@ -10,6 +10,7 @@ Roda no computador, com SQLite, sem instalar banco.
 - Início: atrasadas, as que vencem hoje e as importantes
 - Tarefas: tabela e calendário do mês, com busca sem diferença entre acento e maiúscula e filtros por lista, situação, prioridade e vencimento
 - Quadro: uma coluna por situação, com os cartões arrastados no mouse e no toque ou movidos pelas setas e por "Mover para"; a ordem fica guardada para todo o espaço, e o Dono muda a ordem das colunas
+- Central de Entrada: cria tarefas em sequência escrevendo uma frase, como "Revisar contrato amanhã 14h !alta #trabalho @ana", e mostra abaixo do campo o que entendeu antes do Enter; os marcadores são lidos por regra fixa, no próprio app
 - Página da tarefa: detalhes, datas, anotações, local, duração, etiquetas e etapas, cada grupo com o próprio "Editar"
 - Parâmetros do espaço: situações e a ordem delas, listas com cor e campos da tarefa
 - Espaços de equipe: criados pelo seletor "Espaço ativo", com os papéis Dono, Membro e Leitor

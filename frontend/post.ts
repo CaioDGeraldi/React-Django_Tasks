@@ -7,11 +7,13 @@ export function post(
   data: Data = {},
   options: { preserveScroll?: boolean } = {},
 ) {
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<Data>((resolve, reject) => {
     router.post(url, data as never, {
       preserveScroll: options.preserveScroll ?? true,
       onSuccess: (page) =>
-        Object.keys(page.props.errors ?? {}).length ? reject() : resolve(),
+        Object.keys(page.props.errors ?? {}).length
+          ? reject()
+          : resolve(page.props),
       onError: () => reject(),
       onNetworkError: () => reject(),
     });

@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from importlib import import_module
 
 from django.apps import apps as django_apps
@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.test import TestCase
 from django.utils import timezone
 
+from .forms import read_entry
 from .models import Comment, Invitation, Membership, Preferences, Space, Status, Task
 
 board_migration = import_module("tasks.migrations.0004_task_board")
@@ -1252,3 +1253,171 @@ class BoardRuleTests(BoardTestCase):
             ["Comprar cimento", "Comprar areia", "Comprar tijolo"],
         )
         self.assertEqual(self.status_names(), ["A fazer", "Fazendo", "Feito"])
+
+
+class EntryTestCase(TeamTestCase):
+    def setUp(self):
+        super().setUp()
+        self.trabalho = self.team.lists.create(name="Trabalho")
+        self.casa_nova = self.team.lists.create(name="Casa Nova")
+        self.today = timezone.localdate()
+
+    def enter(self, text, last_list=None):
+        return self.client.post(
+            "/central/criar",
+            {"text": text, "list": last_list and last_list.id},
+            content_type="application/json",
+            headers={"Referer": "http://testserver/central"},
+        )
+
+    def created(self, text, last_list=None):
+        response = self.enter(text, last_list)
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.session_errors(), {})
+        return Task.objects.latest("id")
+
+    def assert_refused(self, text, reason):
+        before = Task.objects.count()
+        self.assertEqual(self.enter(text).status_code, 302)
+        self.assertEqual(self.session_errors(), {"entry": reason})
+        self.assertEqual(Task.objects.count(), before)
+
+    def read(self, text, today, space=None):
+        return read_entry(text, space or self.team, today)
+
+
+class EntryPermissionTests(EntryTestCase):
+    def test_owner_and_member_see_the_central_and_the_reader_does_not(self):
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            code = self.client.get("/central").status_code
+            self.assertEqual(code, 200 if allowed else 403, person.username)
+
+    def test_owner_and_member_create_tasks_through_the_central_and_the_reader_does_not(
+        self,
+    ):
+        for person, allowed in self.by_role(True, True, False):
+            self.as_person(person)
+            title = f"Tarefa de {person.username}"
+            self.assert_status(self.enter(title), allowed, person.username)
+            self.assertEqual(Task.objects.filter(title=title).exists(), allowed)
+
+
+class EntryRuleTests(EntryTestCase):
+    def test_a_full_sentence_gives_title_due_date_time_priority_and_list(self):
+        task = self.created("Revisar contrato amanhã 14h !alta #trabalho")
+        self.assertEqual(
+            (
+                task.title,
+                task.due_date,
+                task.due_time,
+                task.priority,
+                task.task_list,
+            ),
+            (
+                "Revisar contrato",
+                self.today + timedelta(days=1),
+                time(14, 0),
+                Task.Priority.HIGH,
+                self.trabalho,
+            ),
+        )
+
+    def test_media_with_and_without_accent_give_the_same_priority(self):
+        for text in ["Ligar !media", "Ligar !média"]:
+            self.assertEqual(self.created(text).priority, Task.Priority.MEDIUM)
+
+    def test_the_list_marker_ignores_spaces_hyphens_case_and_accents(self):
+        for text in ["Pintar #casa-nova", "Pintar #casanova"]:
+            self.assertEqual(self.created(text).task_list, self.casa_nova)
+
+    def test_a_list_marker_that_finds_two_lists_blocks_the_creation(self):
+        self.team.lists.create(name="casa-nova")
+        self.assert_refused(
+            "Pintar #casanova",
+            "Há duas listas casanova. Renomeie uma em Parâmetros.",
+        )
+
+    def test_a_list_marker_without_a_list_of_that_name_blocks_the_creation(self):
+        self.assert_refused("Pintar #garagem", "Não há lista garagem neste espaço.")
+
+    def test_a_weekday_on_that_same_weekday_is_the_one_of_next_week(self):
+        friday = date(2026, 12, 18)
+        for text, due in [
+            ("Pagar sexta", date(2026, 12, 25)),
+            ("Pagar sexta-feira", date(2026, 12, 25)),
+            ("Pagar sábado", date(2026, 12, 19)),
+        ]:
+            self.assertEqual(self.read(text, friday)["due_date"], due, text)
+
+    def test_a_day_and_month_already_passed_this_year_is_of_next_year(self):
+        after_christmas = date(2026, 12, 26)
+        self.assertEqual(
+            self.read("Pagar 25/12", after_christmas)["due_date"], date(2027, 12, 25)
+        )
+        self.assertEqual(
+            self.read("Pagar 26/12", after_christmas)["due_date"], date(2026, 12, 26)
+        )
+
+    def test_a_time_without_a_date_is_due_today(self):
+        task = self.created("Ligar 14h")
+        self.assertEqual((task.due_date, task.due_time), (self.today, time(14, 0)))
+
+    def test_two_dates_block_the_creation(self):
+        self.assert_refused("Pagar amanhã sexta", "Deixe só uma data.")
+
+    def test_a_date_that_does_not_exist_blocks_the_creation(self):
+        self.assert_refused("Pagar 31/02", "Confira a data 31/02.")
+
+    def test_several_assignee_markers_give_all_of_them_as_assignees(self):
+        task = self.created("Medir a sala @ana @bia")
+        self.assertEqual(set(task.assignees.all()), {self.owner, self.member})
+
+    def test_an_assignee_marker_for_who_cannot_be_assignee_blocks_the_creation(
+        self,
+    ):
+        self.assert_refused(
+            "Medir a sala @davi", "davi não pode ser responsável neste espaço."
+        )
+
+    def test_in_the_personal_space_the_assignee_marker_stays_in_the_title(self):
+        personal = self.owner.spaces.get(personal=True)
+        Preferences.objects.filter(user=self.owner).update(active_space=personal)
+        task = self.created("Ligar para @ana")
+        self.assertEqual(
+            (task.title, task.task_list.space), ("Ligar para @ana", personal)
+        )
+
+    def test_a_text_with_only_markers_is_refused(self):
+        self.assert_refused(
+            "amanhã 14h !alta #trabalho", "Escreva o que é a tarefa."
+        )
+
+    def test_without_a_list_marker_the_task_goes_to_the_last_list_used_in_the_visit_and_the_first_to_the_first_list_in_alphabetical_order(
+        self,
+    ):
+        self.assertEqual(self.created("Lavar").task_list, self.casa_nova)
+        second = self.created("Passar", self.trabalho)
+        self.assertEqual(second.task_list, self.trabalho)
+
+    def test_the_task_is_born_in_the_first_status_that_does_not_complete(self):
+        self.team.statuses.filter(completes=True).update(position=0)
+        self.team.statuses.create(name="Esperando", position=5, completes=False)
+        self.assertEqual(self.created("Ligar").status.name, "A fazer")
+
+    def test_the_central_does_not_create_a_task_where_the_person_cannot_create_even_calling_the_server(
+        self,
+    ):
+        self.as_person(self.reader)
+        self.assertEqual(self.enter("Ligar #trabalho").status_code, 403)
+        outsider = self.create_person("eva")
+        self.as_person(outsider)
+        self.enter("Ligar", self.trabalho)
+        self.assertFalse(self.team.lists.filter(tasks__title="Ligar").exists())
+
+    def test_the_central_does_not_create_a_task_in_another_space_than_the_active_one(
+        self,
+    ):
+        self.assert_refused("Varrer #casa", "Não há lista casa neste espaço.")
+        task = self.created("Varrer", self.casa)
+        self.assertEqual(task.task_list.space, self.team)

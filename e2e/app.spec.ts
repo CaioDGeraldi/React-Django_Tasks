@@ -183,6 +183,7 @@ test("as páginas passam no axe, em claro e escuro", async ({
     `${listUrl}`,
     `${parameters}/campos`,
     "/aparencia",
+    "/central",
   ];
   await createSpace(page, "Reforma");
   const link = await invite(page, "Membro");
@@ -264,6 +265,16 @@ test("as páginas passam no axe, em claro e escuro", async ({
     found.push(
       ...(await axeViolations(page)).map(
         (violation) => `${colorScheme} responsáveis ${violation}`,
+      ),
+    );
+    await page.goto("/central");
+    await page.locator("#entry-text").fill("Pintar a sala amanhã #garagem");
+    await expect(
+      page.getByText("Não há lista garagem neste espaço."),
+    ).toBeVisible();
+    found.push(
+      ...(await axeViolations(page)).map(
+        (violation) => `${colorScheme} central com prévia ${violation}`,
       ),
     );
   }
@@ -606,6 +617,10 @@ test("o Leitor vê as telas sem botão de criar, editar, concluir ou comentar", 
   ).toHaveCount(0);
   await expect(reader.getByText("Registro do espaço")).toHaveCount(0);
   await expect(reader.getByRole("link", { name: "Parâmetros" })).toHaveCount(0);
+  await expect(
+    reader.getByRole("link", { name: "Central de Entrada" }),
+  ).toHaveCount(0);
+  expect((await reader.goto("/central"))?.status()).toBe(403);
 });
 
 test("no celular, Criar espaço abre o modal a partir do Menu", async ({
@@ -899,4 +914,69 @@ test("no quadro, o movimento recusado pelo servidor deixa o cartão no lugar e a
     /Medir as janelas/,
     /Comprar a tinta/,
   ]);
+});
+
+test("na Central de Entrada, dá para criar tarefas em sequência só pelo teclado, vendo a prévia e o motivo do bloqueio", async ({
+  page,
+}) => {
+  const violations = await watchCsp(page);
+  await signUp(page);
+  await page.goto(`${await parametersUrl(page)}/listas`);
+  await page.getByRole("button", { name: "Criar lista" }).click();
+  const newList = page.getByRole("dialog", { name: "Criar lista" });
+  await newList.getByLabel("Nome").fill("Casa Nova");
+  await newList.getByRole("button", { name: "Criar lista" }).click();
+  await expect(page.getByRole("link", { name: "Casa Nova" })).toBeVisible();
+
+  await page.goto("/inicio");
+  await tabTo(page, "Central de Entrada", "link");
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Central de Entrada" }),
+  ).toBeVisible();
+  const guide = page.getByRole("complementary", { name: "Como escrever" });
+  await expect(guide).toBeVisible();
+  await expect(guide.getByText("Responsável", { exact: true })).toHaveCount(0);
+  const field = page.getByRole("textbox", { name: "Nova tarefa" });
+  await tabTo(page, "Nova tarefa", "textbox");
+  await page.keyboard.type("Revisar contrato amanhã 14h !alta #casanova");
+  await expect(field).toHaveAccessibleDescription(
+    /Revisar contrato.*Casa Nova.*#casanova.*amanhã.*14:00.*14h.*Alta.*!alta/,
+  );
+  await expect(guide).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+  await expect(
+    page.getByText("Tarefa Revisar contrato criada em Casa Nova."),
+  ).toBeAttached();
+  const created = page.getByRole("table", { name: "Criadas agora" });
+  await expect(
+    created.getByRole("link", { name: "Revisar contrato" }),
+  ).toBeVisible();
+
+  await page.keyboard.type("Lavar a louça");
+  await expect(field).toHaveAccessibleDescription(/Casa Nova/);
+  await page.keyboard.press("Enter");
+  await expect(created.getByRole("link")).toHaveText([
+    "Lavar a louça",
+    "Revisar contrato",
+  ]);
+
+  await page.keyboard.type("amanhã !alta");
+  await page.keyboard.press("Enter");
+  await expect(field).toHaveValue("amanhã !alta");
+  await expect(field).toHaveAccessibleDescription(
+    /Escreva o que é a tarefa\./,
+  );
+  await expect(created.getByRole("link")).toHaveCount(2);
+
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Central de Entrada" }),
+  ).toBeVisible();
+  await expect(page.getByRole("table", { name: "Criadas agora" })).toHaveCount(
+    0,
+  );
+  expect(violations).toEqual([]);
 });

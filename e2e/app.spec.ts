@@ -1187,3 +1187,71 @@ test("na Central de Entrada, dá para criar tarefas em sequência só pelo tecla
   );
   expect(violations).toEqual([]);
 });
+
+test("o voltar das páginas navega sem recarregar", async ({
+  page,
+  context,
+}) => {
+  await signUp(page);
+  await createTask(page, "Regar as plantas");
+  const taskUrl = (await page
+    .getByRole("link", { name: "Regar as plantas" })
+    .getAttribute("href")) as string;
+  const parameters = (await parametersUrl(page)) as string;
+  await page.goto(`${parameters}/situacoes`);
+  const statusUrl = (await page
+    .getByRole("link", { name: "A fazer" })
+    .getAttribute("href")) as string;
+  await page.goto(`${parameters}/listas`);
+  const listUrl = (await page
+    .getByRole("link", { name: "Minhas tarefas" })
+    .getAttribute("href")) as string;
+  await createSpace(page, "Reforma");
+  const team = await teamUrl(page);
+  await page.goto(team);
+  const memberUrl = (await page
+    .getByRole("table")
+    .getByRole("link")
+    .first()
+    .getAttribute("href")) as string;
+  const teamParameters = (await parametersUrl(page)) as string;
+
+  for (const [url, label, destination] of [
+    [`${teamParameters}/listas`, "Parâmetros", teamParameters],
+    [`${teamParameters}/situacoes`, "Parâmetros", teamParameters],
+    [`${teamParameters}/campos`, "Parâmetros", teamParameters],
+    [memberUrl, "Equipe", team],
+    [taskUrl, "Tarefas", "/tarefas"],
+    [statusUrl, "Situações", `${parameters}/situacoes`],
+    [listUrl, "Listas", `${parameters}/listas`],
+  ]) {
+    await page.goto(url);
+    const back = page
+      .getByRole("main")
+      .getByRole("link", { name: label, exact: true });
+    const opened = context.waitForEvent("page", { timeout: 10_000 });
+    await back.click({ modifiers: ["ControlOrMeta"] });
+    await (await opened).close();
+    await expect(page).toHaveURL(url);
+    await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+    await back.click();
+    await expect(page).toHaveURL(destination);
+    expect(await page.evaluate(() => "notReloaded" in window)).toBe(true);
+  }
+});
+
+test("o mês sem tarefas mostra um só aviso", async ({ page }) => {
+  await signUp(page);
+  const warnings = page
+    .getByRole("main")
+    .getByText(/^Nenhum.* neste mês/)
+    .filter({ visible: true });
+  await page.goto("/tarefas?visao=calendario");
+  await expect(page.getByRole("grid")).toBeVisible();
+  await expect(warnings).toHaveCount(0);
+  await page.getByRole("button", { name: "Ver em lista" }).click();
+  await expect(warnings).toHaveText(["Nenhuma tarefa neste mês"]);
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.reload();
+  await expect(warnings).toHaveText(["Nenhuma tarefa neste mês"]);
+});

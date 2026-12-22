@@ -12,7 +12,7 @@ import { router, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
-import { countText, EditButton, visit } from "../labels";
+import { countText, EditButton } from "../labels";
 import type { Option, SharedProps, SpaceInfo } from "../types";
 
 type StatusInfo = {
@@ -43,7 +43,7 @@ export default function Status() {
       title={status.name}
       backLink={{
         label: "Situações",
-        ...visit(`/espacos/${space.id}/parametros/situacoes`),
+        href: `/espacos/${space.id}/parametros/situacoes`,
       }}
       secondaryActions={
         status.canDelete

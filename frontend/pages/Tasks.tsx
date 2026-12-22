@@ -3,7 +3,6 @@ import {
   Board,
   Card,
   DateField,
-  EmptyState,
   EventCalendar,
   Page,
   SearchFilters,
@@ -629,26 +628,18 @@ function TaskCalendar({
   }
 
   return (
-    <div className="stack">
-      {events.length === 0 && !loading && (
-        <EmptyState
-          title="Nenhuma tarefa neste mês"
-          description="Escolha o vencimento de uma tarefa para vê-la aqui."
-          headingLevel={2}
-        />
-      )}
-      <EventCalendar
-        month={month}
-        today={today}
-        loading={loading}
-        onMonthChange={changeMonth}
-        events={events.map(({ end, ...event }) => ({
-          ...event,
-          ...(end ? { end } : {}),
-          link: visit(`/tarefas/${event.id}`),
-        }))}
-      />
-    </div>
+    <EventCalendar
+      month={month}
+      today={today}
+      loading={loading}
+      emptyMessage="Nenhuma tarefa neste mês"
+      onMonthChange={changeMonth}
+      events={events.map(({ end, ...event }) => ({
+        ...event,
+        ...(end ? { end } : {}),
+        link: visit(`/tarefas/${event.id}`),
+      }))}
+    />
   );
 }
 

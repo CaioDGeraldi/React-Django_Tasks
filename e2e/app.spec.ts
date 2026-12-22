@@ -666,7 +666,7 @@ test("excluir um comentário pede confirmação e tira o comentário da tarefa",
   await expect(log.getByText("Comprei o rolo")).toHaveCount(1);
   await expect(
     log.getByRole("button", { name: /^Excluir comentário/ }),
-  ).toHaveCount(1);
+  ).toHaveCount(2);
 
   await log
     .getByRole("button", { name: "Excluir comentário: Já tenho a tinta" })
@@ -685,6 +685,108 @@ test("excluir um comentário pede confirmação e tira o comentário da tarefa",
   await expect(guest.getByText("Comprei o rolo")).toHaveCount(1);
   await expect(guest.getByText("Já tenho a tinta")).toHaveCount(0);
   await guest.close();
+});
+
+async function sendComment(page: Page, text: string) {
+  await page.getByRole("button", { name: "Comentar" }).click();
+  const modal = page.getByRole("dialog", { name: "Novo comentário" });
+  await modal.getByLabel("Comentário").fill(text);
+  await modal.getByRole("button", { name: "Enviar comentário" }).click();
+  await expect(modal).toBeHidden();
+}
+
+test("o dono exclui o comentário de outra pessoa", async ({
+  page,
+  browser,
+}) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  const guest = await joinAs(browser, await invite(page, "Membro"));
+  await createTask(page, "Trocar o piso");
+  await page.getByRole("link", { name: "Trocar o piso" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Trocar o piso" }),
+  ).toBeVisible();
+  await sendComment(page, "Escolhi o porcelanato");
+  await guest.goto(page.url());
+  await sendComment(guest, "Medi a cozinha");
+  const guestLog = guest.getByRole("log", { name: "Comentários da tarefa" });
+  await expect(guestLog.getByText("Escolhi o porcelanato")).toHaveCount(1);
+  await expect(
+    guestLog.getByRole("button", { name: /^Excluir comentário/ }),
+  ).toHaveCount(1);
+  await expect(
+    guestLog.getByRole("button", {
+      name: "Excluir comentário: Escolhi o porcelanato",
+    }),
+  ).toHaveCount(0);
+
+  await page.reload();
+  const log = page.getByRole("log", { name: "Comentários da tarefa" });
+  await log
+    .getByRole("button", { name: "Excluir comentário: Medi a cozinha" })
+    .click();
+  await page
+    .getByRole("alertdialog", { name: "Excluir comentário?" })
+    .getByRole("button", { name: "Excluir comentário" })
+    .click();
+  await expect(log.getByText("Medi a cozinha")).toHaveCount(0);
+  await guest.reload();
+  await expect(guestLog.getByText("Medi a cozinha")).toHaveCount(0);
+  await expect(guestLog.getByText("Escolhi o porcelanato")).toHaveCount(1);
+  await guest.close();
+});
+
+test("o leitor vê os comentários sem poder comentar", async ({
+  page,
+  browser,
+}) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  const reader = await joinAs(browser, await invite(page, "Leitor"));
+  await createTask(page, "Lixar a porta");
+  await page.getByRole("link", { name: "Lixar a porta" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Lixar a porta" }),
+  ).toBeVisible();
+  await sendComment(page, "Lixa 120 na gaveta");
+  await reader.goto(page.url());
+  const log = reader.getByRole("log", { name: "Comentários da tarefa" });
+  await expect(log.getByText("Lixa 120 na gaveta")).toHaveCount(1);
+  await expect(reader.getByRole("button", { name: "Comentar" })).toHaveCount(0);
+  await expect(
+    log.getByRole("button", { name: /^Excluir comentário/ }),
+  ).toHaveCount(0);
+  await reader.close();
+});
+
+test("a recusa do comentário mostra o motivo na mensagem", async ({ page }) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  await createTask(page, "Rebocar o muro");
+  await page.getByRole("link", { name: "Rebocar o muro" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Rebocar o muro" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Comentar" }).click();
+  const modal = page.getByRole("dialog", { name: "Novo comentário" });
+  const field = modal.getByLabel("Comentário");
+  await field.fill("Areia fina");
+  await expect(modal.getByText("10 de 2000")).toBeVisible();
+  await field.fill(`Areia fina${"a".repeat(1991)}`);
+  await expect(field).toHaveValue(`Areia fina${"a".repeat(1990)}`);
+  await expect(modal.getByText("2000 de 2000")).toBeVisible();
+
+  await page.route("**/comentarios", (route) =>
+    route.continue({ postData: JSON.stringify({ text: "a".repeat(2001) }) }),
+  );
+  await modal.getByRole("button", { name: "Enviar comentário" }).click();
+  await expect(modal).toBeHidden();
+  const log = page.getByRole("log", { name: "Comentários da tarefa" });
+  await expect(log.getByText("Use até 2000 caracteres.")).toBeVisible();
+  await expect(
+    log.getByText("Não foi enviada. Confira a conexão e tente de novo."),
+  ).toHaveCount(0);
 });
 
 test("a falha de rede depois de uma recusa mostra confira a conexão", async ({

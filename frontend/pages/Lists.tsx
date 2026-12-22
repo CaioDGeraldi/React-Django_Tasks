@@ -28,7 +28,7 @@ export default function Lists() {
   return (
     <Page
       title="Listas"
-      backLink={{ label: "Parâmetros", ...visit(parameters) }}
+      backLink={{ label: "Parâmetros", href: parameters }}
       primaryAction={{
         label: "Criar lista",
         icon: "add",

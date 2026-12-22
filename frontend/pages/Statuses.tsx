@@ -30,7 +30,7 @@ export default function Statuses() {
   return (
     <Page
       title="Situações"
-      backLink={{ label: "Parâmetros", ...visit(parameters) }}
+      backLink={{ label: "Parâmetros", href: parameters }}
       primaryAction={{
         label: "Criar situação",
         icon: "add",

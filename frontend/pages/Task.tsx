@@ -27,7 +27,6 @@ import {
   priorityNames,
   priorityOptions,
   shownDate,
-  visit,
 } from "../labels";
 import { post } from "../post";
 import type { HistoryItem, Option, SharedProps, TaskDetail } from "../types";
@@ -86,7 +85,7 @@ export default function Task() {
   return (
     <Page
       title={task.title}
-      backLink={{ label: "Tarefas", ...visit("/tarefas") }}
+      backLink={{ label: "Tarefas", href: "/tarefas" }}
       primaryAction={
         canEdit
           ? {

@@ -10,7 +10,7 @@ import { router, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
-import { EditButton, visit } from "../labels";
+import { EditButton } from "../labels";
 import type { Option, Role, SharedProps, SpaceInfo } from "../types";
 
 type Props = SharedProps & {
@@ -37,7 +37,7 @@ export default function Member() {
       title={member.name}
       backLink={{
         label: "Equipe",
-        ...visit(`/espacos/${space.id}/equipe`),
+        href: `/espacos/${space.id}/equipe`,
       }}
       secondaryActions={
         member.isLastOwner

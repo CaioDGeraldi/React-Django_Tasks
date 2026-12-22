@@ -8,7 +8,7 @@ import {
 import { router, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { withAppLayout } from "../AppLayout";
-import { countText, EditButton, ListName, visit } from "../labels";
+import { countText, EditButton, ListName } from "../labels";
 import type { ListColor, SharedProps, SpaceInfo } from "../types";
 import { ListModal, type ColorOption } from "./Lists";
 
@@ -37,7 +37,7 @@ export default function List() {
       title={list.name}
       backLink={{
         label: "Listas",
-        ...visit(`/espacos/${space.id}/parametros/listas`),
+        href: `/espacos/${space.id}/parametros/listas`,
       }}
       secondaryActions={
         list.canDelete

@@ -10,7 +10,7 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
-    "@caiodgeraldi/goose": "0.1.0-rc.5",
+    "@caiodgeraldi/goose": "0.1.0-rc.6",
     "@inertiajs/react": "3.12.0",
     "react": "19.3.1",
     "react-dom": "19.3.1"

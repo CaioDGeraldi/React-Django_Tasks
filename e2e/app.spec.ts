@@ -976,7 +976,9 @@ test("no quadro, dá para mover cartão e coluna só pelo teclado, e cada movime
     page,
     todo.getByRole("button", { name: "Mover Comprar água para cima" }),
   );
-  await expect(page.getByText("Movido para A fazer, posição 1 de 2")).toBeAttached();
+  await expect(
+    page.getByText("Movido para A fazer, posição 1 de 2"),
+  ).toBeAttached();
   await expect(todo.getByRole("listitem")).toHaveText([
     /Comprar água/,
     /Comprar pão/,
@@ -989,7 +991,9 @@ test("no quadro, dá para mover cartão e coluna só pelo teclado, e cada movime
       .getByRole("button", { name: "Mover para" }),
   );
   await pressOn(page, page.getByRole("button", { name: "Feito", exact: true }));
-  await expect(page.getByText("Movido para Feito, posição 1 de 1")).toBeAttached();
+  await expect(
+    page.getByText("Movido para Feito, posição 1 de 1"),
+  ).toBeAttached();
   await expect(boardColumn(page, "Feito").getByRole("listitem")).toHaveText([
     /Comprar pão/,
   ]);
@@ -1044,7 +1048,9 @@ test("no quadro, dá para mover o cartão arrastando com o mouse e com o toque",
       type: "touchMove",
       touchPoints: point(
         start.x + 8 + ((target.x + target.width / 2 - start.x - 8) * step) / 10,
-        start.y + 8 + ((target.y + target.height - 10 - start.y - 8) * step) / 10,
+        start.y +
+          8 +
+          ((target.y + target.height - 10 - start.y - 8) * step) / 10,
       ),
     });
   await touch.send("Input.dispatchTouchEvent", {
@@ -1073,17 +1079,17 @@ test("no quadro, o Membro move cartões mas não colunas, e o Leitor não move n
   await expect(
     member.getByRole("button", { name: "Mover para" }),
   ).toBeVisible();
-  await expect(member.getByRole("button", { name: /^Mover coluna/ })).toHaveCount(
-    0,
-  );
+  await expect(
+    member.getByRole("button", { name: /^Mover coluna/ }),
+  ).toHaveCount(0);
   await reader.goto("/tarefas?visao=quadro");
   await expect(
     reader.getByRole("link", { name: "Medir as janelas" }),
   ).toBeVisible();
   await expect(reader.getByRole("button", { name: /^Mover/ })).toHaveCount(0);
-  await expect(reader.getByRole("button", { name: "Criar tarefa" })).toHaveCount(
-    0,
-  );
+  await expect(
+    reader.getByRole("button", { name: "Criar tarefa" }),
+  ).toHaveCount(0);
   await expect(reader.getByLabel("Situação", { exact: true })).toHaveCount(0);
 });
 
@@ -1173,9 +1179,7 @@ test("na Central de Entrada, dá para criar tarefas em sequência só pelo tecla
   await page.keyboard.type("amanhã !alta");
   await page.keyboard.press("Enter");
   await expect(field).toHaveValue("amanhã !alta");
-  await expect(field).toHaveAccessibleDescription(
-    /Escreva o que é a tarefa\./,
-  );
+  await expect(field).toHaveAccessibleDescription(/Escreva o que é a tarefa\./);
   await expect(created.getByRole("link")).toHaveCount(2);
 
   await page.reload();
@@ -1266,7 +1270,10 @@ async function itemLinks(page: Page) {
     ["Início", at("/inicio", title)],
     ["Tarefas, tabela", at("/tarefas", title)],
     ["Tarefas, quadro", at("/tarefas?visao=quadro", title)],
-    ["Tarefas, calendário", at("/tarefas?visao=calendario", /Regar as plantas/)],
+    [
+      "Tarefas, calendário",
+      at("/tarefas?visao=calendario", /Regar as plantas/),
+    ],
     ["Listas", at(`${parameters}/listas`, "Minhas tarefas")],
     ["Situações", at(`${parameters}/situacoes`, "A fazer")],
     [

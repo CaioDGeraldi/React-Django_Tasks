@@ -136,7 +136,11 @@ export default function Tasks() {
           : undefined
       }
       secondaryActions={[
-        { label: "Ver tutorial", onClick: () => setTutorialStep(0) },
+        {
+          label: "Ver tutorial",
+          icon: "tutorial",
+          onClick: () => setTutorialStep(0),
+        },
       ]}
     >
       <div id="task-views">
@@ -412,14 +416,18 @@ function TaskTable({
                 actions: [
                   {
                     label: "Concluir",
-                    icon: "selected",
+                    icon: "complete",
                     onClick: () =>
                       void post("/tarefas/concluir", { ids: selectedIds }).then(
                         () => setSelectedIds([]),
                         () => {},
                       ),
                   },
-                  { label: "Mover para", onClick: () => setMoving(true) },
+                  {
+                    label: "Mover para",
+                    icon: "move",
+                    onClick: () => setMoving(true),
+                  },
                 ],
               }
             : undefined

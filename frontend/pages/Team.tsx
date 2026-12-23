@@ -70,7 +70,11 @@ export default function Team() {
       secondaryActions={[
         ...(isOwner
           ? [
-              { label: "Renomear espaço", onClick: () => setDialog("rename") },
+              {
+                label: "Renomear espaço",
+                icon: "edit" as const,
+                onClick: () => setDialog("rename"),
+              },
               {
                 label: "Excluir espaço",
                 icon: "delete" as const,
@@ -79,7 +83,11 @@ export default function Team() {
               },
             ]
           : []),
-        { label: "Sair do espaço", onClick: () => setDialog("leave") },
+        {
+          label: "Sair do espaço",
+          icon: "leave",
+          onClick: () => setDialog("leave"),
+        },
       ]}
     >
       <div className="stack">
@@ -197,6 +205,7 @@ function Invitations({
           actions: [
             {
               label: "Cancelar",
+              icon: "cancel",
               onClick: () =>
                 void post(`${base}/convites/cancelar`, {
                   ids: selectedIds,

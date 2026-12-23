@@ -21,7 +21,6 @@ import {
   ListName,
   priorityNames,
   priorityOptions,
-  visit,
 } from "../labels";
 import { post } from "../post";
 import type { Option, SharedProps, TaskRow } from "../types";
@@ -368,7 +367,7 @@ function TaskTable({
           id: "title",
           label: "Título",
           value: ({ title }) => title,
-          link: ({ id }) => visit(`/tarefas/${id}`),
+          link: ({ id }) => ({ href: `/tarefas/${id}` }),
         }}
         columns={[
           {
@@ -576,7 +575,7 @@ function TaskBoard({
           id: String(card.id),
           columnId: card.statusId,
           title: card.title,
-          link: visit(`/tarefas/${card.id}`),
+          link: { href: `/tarefas/${card.id}` },
           content: (
             <span className="row-name">
               <ListName name={card.listName} color={card.listColor} />
@@ -637,7 +636,7 @@ function TaskCalendar({
       events={events.map(({ end, ...event }) => ({
         ...event,
         ...(end ? { end } : {}),
-        link: visit(`/tarefas/${event.id}`),
+        link: { href: `/tarefas/${event.id}` },
       }))}
     />
   );

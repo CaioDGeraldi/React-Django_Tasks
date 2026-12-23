@@ -1,7 +1,7 @@
 import { Card, Guidance, Page, Table } from "@caiodgeraldi/goose";
 import { Link, usePage } from "@inertiajs/react";
 import { withAppLayout } from "../AppLayout";
-import { dueText, ListName, visit } from "../labels";
+import { dueText, ListName } from "../labels";
 import type { SharedProps, TaskRow } from "../types";
 
 type Props = SharedProps & {
@@ -37,7 +37,7 @@ function TaskGroup({
           id: "title",
           label: "Título",
           value: ({ title }) => title,
-          link: ({ id }) => visit(`/tarefas/${id}`),
+          link: ({ id }) => ({ href: `/tarefas/${id}` }),
         }}
         columns={[
           {

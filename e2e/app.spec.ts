@@ -1240,6 +1240,75 @@ test("o voltar das páginas navega sem recarregar", async ({
   }
 });
 
+async function itemLinks(page: Page) {
+  const title = "Regar as plantas";
+  const main = page.getByRole("main");
+  const item = (name: string | RegExp) =>
+    main.getByRole("link", { name }).first();
+  const at = (url: string, name: string | RegExp) => async () => {
+    await page.goto(url);
+    return item(name);
+  };
+  await signUp(page);
+  const parameters = (await parametersUrl(page)) as string;
+
+  return [
+    [
+      "Central de Entrada",
+      async () => {
+        await page.goto("/central");
+        const field = page.getByRole("textbox", { name: "Nova tarefa" });
+        await field.fill(`${title} hoje !alta`);
+        await field.press("Enter");
+        return item(title);
+      },
+    ],
+    ["Início", at("/inicio", title)],
+    ["Tarefas, tabela", at("/tarefas", title)],
+    ["Tarefas, quadro", at("/tarefas?visao=quadro", title)],
+    ["Tarefas, calendário", at("/tarefas?visao=calendario", /Regar as plantas/)],
+    ["Listas", at(`${parameters}/listas`, "Minhas tarefas")],
+    ["Situações", at(`${parameters}/situacoes`, "A fazer")],
+    [
+      "Equipe",
+      async () => {
+        await createSpace(page, "Reforma");
+        await page.goto(await teamUrl(page));
+        return main.getByRole("table").getByRole("link").first();
+      },
+    ],
+  ] as const;
+}
+
+test("abrir um item pela tabela, pelo quadro e pelo calendário navega sem recarregar", async ({
+  page,
+}) => {
+  for (const [name, open] of await itemLinks(page)) {
+    const link = await open();
+    const destination = (await link.getAttribute("href")) as string;
+    await page.evaluate(() => Object.assign(window, { notReloaded: true }));
+    await link.click();
+    await expect(page).toHaveURL(destination);
+    expect
+      .soft(await page.evaluate(() => "notReloaded" in window), name)
+      .toBe(true);
+  }
+});
+
+test("Ctrl+clique num item abre em outra aba", async ({ page, context }) => {
+  for (const [name, open] of await itemLinks(page)) {
+    const link = await open();
+    const destination = (await link.getAttribute("href")) as string;
+    const url = page.url();
+    const opened = context.waitForEvent("page", { timeout: 10_000 });
+    await link.click({ modifiers: ["ControlOrMeta"] });
+    const tab = await opened;
+    await expect(tab, name).toHaveURL(destination);
+    await tab.close();
+    await expect(page, name).toHaveURL(url);
+  }
+});
+
 test("o mês sem tarefas mostra um só aviso", async ({ page }) => {
   await signUp(page);
   const warnings = page

@@ -3,7 +3,7 @@ import { usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
-import { ListName, visit } from "../labels";
+import { ListName } from "../labels";
 import type { ListColor, SharedProps, SpaceInfo } from "../types";
 
 export type ColorOption = { value: ListColor; label: string };
@@ -45,7 +45,7 @@ export default function Lists() {
             id: "name",
             label: "Nome",
             value: ({ name }) => name,
-            link: ({ id }) => visit(`/listas/${id}`),
+            link: ({ id }) => ({ href: `/listas/${id}` }),
           }}
           columns={[
             {

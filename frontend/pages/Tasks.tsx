@@ -16,12 +16,7 @@ import { Link, router, usePage } from "@inertiajs/react";
 import { useEffect, useState } from "react";
 import { withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
-import {
-  dueText,
-  ListName,
-  priorityNames,
-  priorityOptions,
-} from "../labels";
+import { dueText, ListName, priorityNames, priorityOptions } from "../labels";
 import { post } from "../post";
 import type { Option, SharedProps, TaskRow } from "../types";
 
@@ -580,9 +575,7 @@ function TaskBoard({
             <span className="row-name">
               <ListName name={card.listName} color={card.listColor} />
               <span className="due">
-                {card.overdue && (
-                  <span className="task-overdue">Atrasada</span>
-                )}
+                {card.overdue && <span className="task-overdue">Atrasada</span>}
                 {dueText(card.dueDate, card.dueTime)}
               </span>
               {card.priority !== "none" && (

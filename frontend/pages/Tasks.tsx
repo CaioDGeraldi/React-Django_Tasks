@@ -624,7 +624,7 @@ function TaskCalendar({
       month={month}
       today={today}
       loading={loading}
-      emptyMessage="Nenhum item neste mês"
+      emptyMessage="Nenhuma tarefa neste mês"
       onMonthChange={changeMonth}
       events={events.map(({ end, ...event }) => ({
         ...event,

@@ -61,11 +61,15 @@ O banco fica em `db.sqlite3`. Para recomeçar, apague o arquivo e rode o `migrat
 | ------------------------------------------- | --------------------------------------------------------------- |
 | `npm run build`                             | Confere os tipos e compila a interface em `build/`              |
 | `npm run typecheck`                         | Confere os tipos                                                |
+| `npm run format`                            | Formata os arquivos com o Prettier                              |
+| `npm run format:check`                      | Confere o formato sem mudar arquivo                             |
 | `.venv\Scripts\python manage.py test tasks` | Roda as regras do servidor                                      |
 | `npx playwright install chromium`           | Baixa o Chromium dos testes no navegador, uma vez               |
 | `npm run test:e2e`                          | Confere no navegador o axe, a CSP, o teclado e os erros na tela |
 
 Os testes no navegador sobem o servidor na porta 8002, com um banco próprio que é apagado no fim. Rode `npm run build` antes deles.
+
+Todo pull request passa pelo CI: formato, tipos, build, testes do servidor e testes no navegador.
 
 ## Segurança
 

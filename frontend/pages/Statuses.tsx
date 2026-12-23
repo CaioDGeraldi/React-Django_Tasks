@@ -9,7 +9,6 @@ import { usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
-import { visit } from "../labels";
 import type { SharedProps, SpaceInfo } from "../types";
 
 type Props = SharedProps & {
@@ -47,7 +46,7 @@ export default function Statuses() {
             id: "name",
             label: "Nome",
             value: ({ name }) => name,
-            link: ({ id }) => visit(`/situacoes/${id}`),
+            link: ({ id }) => ({ href: `/situacoes/${id}` }),
           }}
           columns={[
             {

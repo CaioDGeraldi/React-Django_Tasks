@@ -9,7 +9,7 @@ import {
 import { usePage } from "@inertiajs/react";
 import { useRef, useState, type ReactNode } from "react";
 import { withAppLayout } from "../AppLayout";
-import { dueText, ListName, priorityNames, shownDate, visit } from "../labels";
+import { dueText, ListName, priorityNames, shownDate } from "../labels";
 import { post } from "../post";
 import type { ListColor, Priority, SharedProps, TaskRow } from "../types";
 
@@ -275,7 +275,7 @@ export default function Entry() {
               id: "title",
               label: "Título",
               value: ({ title }) => title,
-              link: ({ id }) => visit(`/tarefas/${id}`),
+              link: ({ id }) => ({ href: `/tarefas/${id}` }),
             }}
             columns={[
               {

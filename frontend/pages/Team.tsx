@@ -14,7 +14,7 @@ import { router, usePage } from "@inertiajs/react";
 import { useState } from "react";
 import { SpaceModal, withAppLayout } from "../AppLayout";
 import { FormModal, useErrors, useFormValues } from "../FormModal";
-import { countText, visit } from "../labels";
+import { countText } from "../labels";
 import { post } from "../post";
 import type { HistoryItem, Option, SharedProps, SpaceInfo } from "../types";
 
@@ -103,7 +103,7 @@ export default function Team() {
               label: "Nome",
               value: ({ name }) => name,
               link: isOwner
-                ? ({ id }) => visit(`${base}/equipe/${id}`)
+                ? ({ id }) => ({ href: `${base}/equipe/${id}` })
                 : undefined,
             }}
             columns={[

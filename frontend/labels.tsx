@@ -1,6 +1,4 @@
 import { Button } from "@caiodgeraldi/goose";
-import { router } from "@inertiajs/react";
-import type { MouseEvent } from "react";
 import type { ListColor, Priority } from "./types";
 
 export const priorityNames: Record<Priority, string> = {
@@ -48,16 +46,4 @@ export function EditButton({
       />
     </div>
   );
-}
-
-export function visit(href: string) {
-  return {
-    href,
-    onClick: (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.ctrlKey || event.metaKey || event.shiftKey || event.button)
-        return;
-      event.preventDefault();
-      router.visit(href);
-    },
-  };
 }

@@ -145,8 +145,12 @@ export function AppLayout({ children }: { children: ReactNode }) {
         account={{
           name: user?.name ?? "",
           actions: [
-            { label: "Aparência", href: "/aparencia" },
-            { label: "Sair", onClick: () => router.post("/sair") },
+            { label: "Aparência", icon: "appearance", href: "/aparencia" },
+            {
+              label: "Sair",
+              icon: "signOut",
+              onClick: () => router.post("/sair"),
+            },
           ],
         }}
       >

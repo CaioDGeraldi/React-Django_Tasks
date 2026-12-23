@@ -881,7 +881,7 @@ test("no espaço pessoal não aparecem Atribuídas a mim, o filtro Responsável 
   ).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Equipe" })).toHaveCount(0);
   await page.goto("/tarefas");
-  await page.getByText("Filtros", { exact: true }).click();
+  await page.getByRole("button", { name: "Filtros" }).click();
   await expect(page.getByLabel("Lista")).toBeVisible();
   await expect(page.getByLabel("Responsável")).toHaveCount(0);
   await expect(
@@ -1330,4 +1330,34 @@ test("o mês sem tarefas mostra um só aviso", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.reload();
   await expect(warnings).toHaveText(["Nenhuma tarefa neste mês"]);
+});
+
+test("os filtros de tarefas abrem pelo botão ao lado da busca", async ({
+  page,
+}) => {
+  await signUp(page);
+  await createTask(page, "Regar as plantas");
+  await createTask(page, "Varrer a calçada");
+  await page
+    .getByRole("checkbox", { name: "Selecionar Regar as plantas" })
+    .check();
+  await page.getByRole("button", { name: "Agir na seleção" }).click();
+  await page.getByRole("button", { name: "Concluir", exact: true }).click();
+  const done = page.getByRole("link", { name: "Regar as plantas" });
+  const pending = page.getByRole("link", { name: "Varrer a calçada" });
+  await expect(done).toHaveCount(0);
+
+  const table = page.getByRole("table", { name: "Tarefas" });
+  const before = await table.boundingBox();
+  await page.getByRole("button", { name: "Filtros" }).click();
+  const panel = page.getByRole("dialog", { name: "Filtros" });
+  await expect(panel).toBeVisible();
+  expect((await table.boundingBox())!.y).toBe(before!.y);
+  await panel.getByLabel("Situação").selectOption("concluidas");
+
+  await expect(
+    page.getByRole("button", { name: "Filtros, 1 em uso" }),
+  ).toBeVisible();
+  await expect(done).toBeVisible();
+  await expect(pending).toHaveCount(0);
 });

@@ -491,6 +491,7 @@ def move_on_board(request, task_id):
 def task_view(request, task_id):
     task = get_object_or_404(tasks_of(request.user), pk=task_id)
     space = task.space
+    choose_space(request.user, space)
     team = not space.personal
     moderates = space.is_owner(request.user)
     return render(
@@ -669,6 +670,7 @@ def delete_step(request, step_id):
 @require_GET
 def parameters_view(request, space_id):
     space = space_of(request.user, space_id, Membership.EDITORS)
+    choose_space(request.user, space)
     return render(
         request,
         "Parameters",
@@ -679,6 +681,7 @@ def parameters_view(request, space_id):
 @require_GET
 def lists_view(request, space_id):
     space = space_of(request.user, space_id, Membership.EDITORS)
+    choose_space(request.user, space)
     return render(
         request,
         "Lists",
@@ -719,6 +722,7 @@ def list_of(user, list_id):
 @require_GET
 def list_view(request, list_id):
     task_list = list_of(request.user, list_id)
+    choose_space(request.user, task_list.space)
     return render(
         request,
         "List",
@@ -762,6 +766,7 @@ def delete_list(request, list_id):
 @require_GET
 def statuses_view(request, space_id):
     space = owned_space(request.user, space_id)
+    choose_space(request.user, space)
     return render(
         request,
         "Statuses",
@@ -812,6 +817,7 @@ def owned_status(user, status_id):
 @require_GET
 def status_view(request, status_id):
     status = owned_status(request.user, status_id)
+    choose_space(request.user, status.space)
     previous = status.previous()
     return render(
         request,
@@ -897,6 +903,7 @@ def delete_status(request, status_id):
 @require_GET
 def fields_view(request, space_id):
     space = owned_space(request.user, space_id)
+    choose_space(request.user, space)
     return render(
         request,
         "Fields",
@@ -1042,6 +1049,7 @@ def pending_invitations(space):
 @require_GET
 def team_view(request, space_id):
     space = space_of(request.user, space_id, team=True)
+    choose_space(request.user, space)
     props = {
         "space": space_props(space),
         "isOwner": space.is_owner(request.user),
@@ -1158,6 +1166,7 @@ def member_view(request, space_id, membership_id):
     membership = membership_of(request.user, membership_id)
     if membership.space_id != space_id:
         raise Http404
+    choose_space(request.user, membership.space)
     return render(
         request,
         "Member",

@@ -786,6 +786,45 @@ class TeamRuleTests(TeamTestCase):
         self.assertTrue(Comment.objects.filter(pk=comment.pk).exists())
         self.assertNotIn("Comprar cimento", self.titles("/tarefas?situacao=todas"))
 
+    def active_space_name(self):
+        return next(s["name"] for s in self.props("/inicio")["spaces"] if s["active"])
+
+    def space_pages(self):
+        base = f"/espacos/{self.team.id}"
+        todo = self.team.first_status(completes=False)
+        return [
+            f"/tarefas/{self.task.id}",
+            f"{base}/equipe",
+            f"{base}/equipe/{self.membership(self.member).id}",
+            f"{base}/parametros",
+            f"{base}/parametros/listas",
+            f"{base}/parametros/situacoes",
+            f"{base}/parametros/campos",
+            f"/listas/{self.team.lists.first().id}",
+            f"/situacoes/{todo.id}",
+        ]
+
+    def test_opening_a_page_of_another_space_makes_that_space_the_active_one(self):
+        self.as_person(self.owner)
+        for url in self.space_pages():
+            self.post_json("/espacos/ativo", {"space": self.owner.spaces.get(personal=True).id})
+            spaces = self.props(url)["spaces"]
+            self.assertEqual([s["id"] for s in spaces if s["active"]], [self.team.id], url)
+            self.assertEqual(self.active_space_name(), self.team.name, url)
+
+    def test_opening_a_page_of_a_space_the_person_is_not_in_does_not_change_the_active_space(
+        self,
+    ):
+        outsider = self.create_person("zeca")
+        other = Space.create_for(outsider, "Oficina", personal=False)
+        self.as_person(outsider)
+        self.post_json("/espacos/ativo", {"space": other.id})
+        for url in self.space_pages():
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+            self.assertEqual(
+                Preferences.objects.get(user=outsider).active_space, other, url
+            )
+
     def test_the_last_owner_neither_leaves_nor_is_demoted(self):
         own = self.membership(self.owner)
         self.post_json(f"/membros/{own.id}/papel", {"role": "member"})

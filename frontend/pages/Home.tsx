@@ -1,4 +1,10 @@
-import { Card, Guidance, Page, Table } from "@caiodgeraldi/goose";
+import {
+  Card,
+  ExplainIllustration,
+  Guidance,
+  Page,
+  Table,
+} from "@caiodgeraldi/goose";
 import { Link, usePage } from "@inertiajs/react";
 import { withAppLayout } from "../AppLayout";
 import { dueText, ListName } from "../labels";
@@ -80,6 +86,7 @@ export default function Home() {
         {canEdit && (
           <Guidance
             title="Como começar"
+            illustration={ExplainIllustration}
             mode={preferences.guidanceMode}
             completions={preferences.completions}
           >

@@ -5,6 +5,7 @@ import {
   PasswordField,
   StandalonePage,
   TextField,
+  WelcomeIllustration,
 } from "@caiodgeraldi/goose";
 import { Link, usePage } from "@inertiajs/react";
 import { useState } from "react";
@@ -32,6 +33,7 @@ export default function Register() {
   return (
     <StandalonePage
       title="Criar conta"
+      illustration={WelcomeIllustration}
       brand={
         <span className="brand">
           {brand.mark}

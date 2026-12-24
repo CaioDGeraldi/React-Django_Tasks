@@ -1,4 +1,10 @@
-import { Banner, Card, DataList, Page } from "@caiodgeraldi/goose";
+import {
+  Card,
+  DataList,
+  EmptyState,
+  InviteExpiredIllustration,
+  Page,
+} from "@caiodgeraldi/goose";
 import { usePage } from "@inertiajs/react";
 import { withAppLayout } from "../AppLayout";
 import { post } from "../post";
@@ -30,12 +36,16 @@ export default function Invitation() {
             }
       }
     >
-      <div className="stack">
-        {refusal && (
-          <Banner tone="warning" title="Convite indisponível">
-            <p>{refusal}</p>
-          </Banner>
-        )}
+      {refusal ? (
+        <Card>
+          <EmptyState
+            title="Convite indisponível"
+            description={refusal}
+            illustration={InviteExpiredIllustration}
+            action={{ label: "Ir ao Início", href: "/inicio" }}
+          />
+        </Card>
+      ) : (
         <Card title="Convite">
           <DataList
             items={[
@@ -44,7 +54,7 @@ export default function Invitation() {
             ]}
           />
         </Card>
-      </div>
+      )}
     </Page>
   );
 }

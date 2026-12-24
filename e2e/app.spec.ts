@@ -1,6 +1,18 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import {
+  AllCaughtUpIllustration,
+  EmptyCalendarIllustration,
+  EmptyConversationIllustration,
+  EmptyListIllustration,
+  ExplainIllustration,
+  InviteExpiredIllustration,
+  SignInIllustration,
+  WelcomeIllustration,
+} from "@caiodgeraldi/goose";
 import { expect, test, type Browser, type Page } from "@playwright/test";
+import { createElement, type ComponentType } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 
 const axeSource = readFileSync(
   createRequire(import.meta.url).resolve("axe-core/axe.min.js"),
@@ -1360,4 +1372,168 @@ test("os filtros de tarefas abrem pelo botão ao lado da busca", async ({
   ).toBeVisible();
   await expect(done).toBeVisible();
   await expect(pending).toHaveCount(0);
+});
+
+const scenes = (page: Page) => page.locator('svg[viewBox="0 0 320 240"]');
+
+async function expectOnlyScene(page: Page, illustration: ComponentType) {
+  await expect(scenes(page)).toHaveCount(1);
+  await expect(scenes(page)).toBeVisible();
+  expect(await scenes(page).evaluate((scene) => scene.outerHTML)).toBe(
+    renderToStaticMarkup(createElement(illustration)),
+  );
+}
+
+async function completeTask(page: Page, title: string) {
+  await page.getByRole("checkbox", { name: `Selecionar ${title}` }).check();
+  await page.getByRole("button", { name: "Agir na seleção" }).click();
+  await page.getByRole("button", { name: "Concluir", exact: true }).click();
+  await expect(page.getByRole("link", { name: title })).toHaveCount(0);
+}
+
+test("cada situação mostra a própria ilustração e passa no axe e na CSP", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(180_000);
+  const violations = await watchCsp(page);
+  await signUp(page);
+  const personal = await parametersUrl(page);
+  await createTask(page, "Regar as plantas");
+  await completeTask(page, "Regar as plantas");
+  await createSpace(page, "Reforma");
+  await createTask(page, "Comprar a tinta");
+  const taskUrl = (await page
+    .getByRole("link", { name: "Comprar a tinta" })
+    .getAttribute("href")) as string;
+  const link = await invite(page, "Membro");
+  await (await joinAs(browser, link)).close();
+  await createSpace(page, "Mudança");
+  const empty = await parametersUrl(page);
+
+  await page.goto("/aparencia");
+  await Promise.all([
+    page.waitForResponse("**/preferencias"),
+    page.getByRole("radio", { name: "Sempre abertas" }).click(),
+  ]);
+
+  const situations: [string, ComponentType, () => Promise<unknown>][] = [
+    ["Entrar", SignInIllustration, () => page.goto("/entrar")],
+    ["Criar conta", WelcomeIllustration, () => page.goto("/criar-conta")],
+    ["Como começar", ExplainIllustration, () => page.goto("/inicio")],
+    [
+      "nenhuma pendente",
+      AllCaughtUpIllustration,
+      async () => {
+        await page.goto(`${personal}`);
+        await page.goto("/tarefas");
+      },
+    ],
+    [
+      "ainda sem tarefa",
+      EmptyListIllustration,
+      async () => {
+        await page.goto(`${empty}`);
+        await page.goto("/tarefas");
+      },
+    ],
+    [
+      "mês sem tarefa",
+      EmptyCalendarIllustration,
+      async () => {
+        await page.goto("/tarefas?visao=calendario");
+        await page.getByRole("button", { name: "Ver em lista" }).click();
+      },
+    ],
+    ["sem comentário", EmptyConversationIllustration, () => page.goto(taskUrl)],
+    [
+      "convite usado",
+      InviteExpiredIllustration,
+      () => page.goto(new URL(link).pathname),
+    ],
+  ];
+  for (const [name, illustration, open] of situations)
+    await test.step(name, async () => {
+      await open();
+      await expectOnlyScene(page, illustration);
+    });
+  expect(violations).toEqual([]);
+
+  const found: string[] = [];
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const [name, , open] of situations) {
+      await open();
+      await expect(scenes(page)).toBeVisible();
+      found.push(
+        ...(await axeViolations(page)).map(
+          (violation) => `${colorScheme} ${name} ${violation}`,
+        ),
+      );
+    }
+  }
+  expect(found).toEqual([]);
+});
+
+test("o tutorial mostra a ilustração só no primeiro passo", async ({
+  page,
+}) => {
+  const violations = await watchCsp(page);
+  await signUp(page);
+  await createTask(page, "Regar as plantas");
+  await page.goto("/tarefas");
+  await page.getByRole("button", { name: "Ver tutorial" }).click();
+  await expect(page.getByText("Crie", { exact: true })).toBeVisible();
+  await expectOnlyScene(page, ExplainIllustration);
+  expect(violations).toEqual([]);
+  expect(await axeViolations(page)).toEqual([]);
+  await page.getByRole("button", { name: "Próximo" }).click();
+  await expect(page.getByText("Filtre", { exact: true })).toBeVisible();
+  await expect(scenes(page)).toHaveCount(0);
+});
+
+test("a 320px, o campo de usuário aparece sem rolar em Entrar e em Criar conta", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  for (const url of ["/entrar", "/criar-conta"]) {
+    await page.goto(url);
+    await expect(scenes(page)).toBeVisible();
+    await expect(page.getByLabel("Usuário")).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("o convite indisponível diz o motivo, não oferece entrar e leva ao Início", async ({
+  page,
+  browser,
+}) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  const link = await invite(page, "Membro");
+  await (await joinAs(browser, link)).close();
+  await page.goto(link);
+  await expect(
+    page.getByText("Este convite já foi usado. Peça um novo a quem convidou."),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Entrar no espaço" }),
+  ).toHaveCount(0);
+  await expect(page.getByText("Convidado por")).toHaveCount(0);
+  await page.getByRole("link", { name: "Ir ao Início" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Início" }),
+  ).toBeVisible();
+});
+
+test("abrir pelo endereço a Equipe de outro espaço mostra o nome dele no menu", async ({
+  page,
+}) => {
+  await signUp(page);
+  await createSpace(page, "Reforma");
+  const team = await teamUrl(page);
+  await createSpace(page, "Mudança");
+  await page.goto(team);
+  await expect(
+    page.getByRole("button", { name: /^Espaço ativo/ }),
+  ).toContainText("Reforma");
 });

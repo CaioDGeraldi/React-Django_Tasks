@@ -825,6 +825,17 @@ class TeamRuleTests(TeamTestCase):
                 Preferences.objects.get(user=outsider).active_space, other, url
             )
 
+    def test_opening_a_page_refused_by_role_does_not_change_the_active_space(self):
+        self.as_person(self.reader)
+        personal = self.reader.spaces.get(personal=True)
+        for url in self.space_pages()[2:]:
+            with self.subTest(url=url):
+                self.post_json("/espacos/ativo", {"space": personal.id})
+                self.assertEqual(self.client.get(url).status_code, 403)
+                self.assertEqual(
+                    Preferences.objects.get(user=self.reader).active_space, personal
+                )
+
     def test_the_last_owner_neither_leaves_nor_is_demoted(self):
         own = self.membership(self.owner)
         self.post_json(f"/membros/{own.id}/papel", {"role": "member"})

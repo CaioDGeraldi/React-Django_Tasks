@@ -8,6 +8,7 @@ import {
   Conversation,
   DataList,
   DateField,
+  EmptyConversationIllustration,
   FieldGroup,
   History,
   NumberField,
@@ -315,6 +316,7 @@ function Comments({
         label="Comentários da tarefa"
         today={today}
         composeInModal
+        emptyIllustration={EmptyConversationIllustration}
         maxLength={2000}
         messages={[
           ...comments.map(({ id, ...comment }) => ({

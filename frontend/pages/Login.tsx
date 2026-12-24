@@ -3,6 +3,7 @@ import {
   ErrorSummary,
   Form,
   PasswordField,
+  SignInIllustration,
   StandalonePage,
   TextField,
 } from "@caiodgeraldi/goose";
@@ -22,6 +23,7 @@ export default function Login() {
   return (
     <StandalonePage
       title="Entrar"
+      illustration={SignInIllustration}
       brand={
         <span className="brand">
           {brand.mark}

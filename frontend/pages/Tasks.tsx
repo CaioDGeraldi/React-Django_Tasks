@@ -1,9 +1,13 @@
 import {
+  AllCaughtUpIllustration,
   Banner,
   Board,
   Card,
   DateField,
+  EmptyCalendarIllustration,
+  EmptyListIllustration,
   EventCalendar,
+  ExplainIllustration,
   Page,
   SearchFilters,
   SelectField,
@@ -206,9 +210,11 @@ export default function Tasks() {
         <CreateTaskModal lists={lists} onClose={() => setCreating(false)} />
       )}
       <Tutorial
-        steps={tutorialSteps.filter(
-          ({ target }) => canEdit || target !== "create-task",
-        )}
+        steps={tutorialSteps
+          .filter(({ target }) => canEdit || target !== "create-task")
+          .map((step, index) =>
+            index === 0 ? { ...step, illustration: ExplainIllustration } : step,
+          )}
         step={tutorialStep}
         onStepChange={setTutorialStep}
       />
@@ -436,12 +442,16 @@ function TaskTable({
           hasTasks
             ? {
                 title: "Nenhuma tarefa pendente",
+                illustration: AllCaughtUpIllustration,
                 action: {
                   label: "Ver concluídas",
                   href: "/tarefas?situacao=concluidas",
                 },
               }
-            : { title: "Você ainda não tem tarefas" }
+            : {
+                title: "Você ainda não tem tarefas",
+                illustration: EmptyListIllustration,
+              }
         }
         activeFilter={filtered ? { onClear: onClearFilters } : undefined}
       />
@@ -633,6 +643,7 @@ function TaskCalendar({
       today={today}
       loading={loading}
       emptyMessage="Nenhuma tarefa neste mês"
+      emptyIllustration={EmptyCalendarIllustration}
       onMonthChange={changeMonth}
       events={events.map(({ end, ...event }) => ({
         ...event,
